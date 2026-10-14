@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\OcrService.Application\OcrService.Application.csproj" />
+  </ItemGroup>
+</Project>
