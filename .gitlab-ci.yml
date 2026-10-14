@@ -48,4 +48,5 @@ docker-build:
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
   script:
-    - docker build -t "ocr-service:$CI_COMMIT_SHORT_SHA" .
+    - docker run --rm alpine:3.20 wget -q -T 15 -O /dev/null https://api.nuget.org/v3/index.json && echo "nested network OK" || echo "nested network has NO internet"
+    - docker build --network=host -t "ocr-service:$CI_COMMIT_SHORT_SHA" .
