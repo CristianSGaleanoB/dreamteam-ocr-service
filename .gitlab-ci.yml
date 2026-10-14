@@ -1,0 +1,51 @@
+stages:
+  - restore
+  - build
+  - test
+  - docker
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+variables:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+
+default:
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  cache:
+    key:
+      files:
+        - Directory.Packages.props
+        - global.json
+    paths:
+      - .nuget/packages
+
+restore:
+  stage: restore
+  script:
+    - dotnet restore OcrService.sln
+
+build:
+  stage: build
+  script:
+    - dotnet build OcrService.sln -c Release
+
+test:
+  stage: test
+  script:
+    - dotnet test OcrService.sln -c Release
+
+docker-build:
+  stage: docker
+  image: docker:latest
+  services:
+    - docker:dind
+  cache: []
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - docker build -t "ocr-service:$CI_COMMIT_SHORT_SHA" .
