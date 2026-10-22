@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Intentionally outside OcrService.sln: RED until OcrService.Api implements POST /v1/ocr. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OcrService.Api\OcrService.Api.csproj" />
+    <ProjectReference Include="..\..\src\OcrService.Application\OcrService.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="PactNet" />
+  </ItemGroup>
+</Project>
