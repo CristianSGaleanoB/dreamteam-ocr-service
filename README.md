@@ -65,7 +65,11 @@ ocr-service/
 │   ├── OcrService.Api.Tests/
 │   ├── OcrService.Application.Tests/
 │   ├── OcrService.Architecture.Tests/
+│   ├── OcrService.Behavior.Guide/      # OCR-01..43 behavior tests, RED (outside the solution)
+│   ├── OcrService.Contract.Consumer/   # Pact consumer tests, generate the contract
+│   ├── OcrService.Contract.Provider/   # Pact provider verification, RED (outside the solution)
 │   └── OcrService.Domain.Tests/
+├── contracts/pacts/           # versioned Pact files (see contracts/README.md)
 ├── Directory.Build.props      # shared build settings (net10.0, nullable, warnings as errors)
 ├── Directory.Packages.props   # central package versions
 ├── global.json                # pinned .NET SDK
@@ -103,7 +107,20 @@ dotnet build --no-restore
 dotnet test --no-build
 ```
 
-The build treats warnings as errors. All tests must pass.
+The build treats warnings as errors. All tests in `OcrService.sln` must pass.
+
+### Tests that guide the OCR implementation (US019)
+
+Two suites are intentionally outside `OcrService.sln` because they are RED until
+the OCR implementation exists. They are the acceptance tests for it:
+
+| Suite | Asserts | Run |
+|---|---|---|
+| `OcrService.Behavior.Guide` | OCR-01..43: behavior of `IOcrProcessor` on the shared Paperless corpus, plus the option-to-engine rules | see its README |
+| `OcrService.Contract.Provider` | `OcrService.Api` honors `contracts/pacts/OcrAcl-OcrService.json` | see `contracts/README.md` |
+
+The consumer side of the contract (`OcrService.Contract.Consumer`) is GREEN and
+runs with the solution.
 
 ## First run
 
