@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -16,6 +17,8 @@ namespace OcrService.Contract.Provider;
 internal sealed class ProviderHost : WebApplicationFactory<Program>
 {
     private readonly ScenarioOcrProcessor _processor = new();
+
+    public IReadOnlyCollection<string> MimeMismatches => _processor.MimeMismatches;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         builder.ConfigureTestServices(services =>
@@ -60,29 +63,58 @@ internal sealed class ScenarioOcrProcessor : IOcrProcessor
         OcrMode.Redo, Pages: 2, ProduceArchive: true, ImageDpi: 72, Rotate: true,
         Deskew: false, Clean: OcrClean.CleanFinal, MaxImagePixels: 89478485.0);
     private string? _state;
+    private readonly ConcurrentQueue<string> _mimeMismatches = new();
+
+    public IReadOnlyCollection<string> MimeMismatches => _mimeMismatches.ToArray();
 
     public void Use(string? state) => _state = state;
 
-    public Task<OcrResult> ProcessAsync(byte[] input, string mimeType, OcrOptions? options = null) => _state switch
+    public Task<OcrResult> ProcessAsync(byte[] input, string mimeType, OcrOptions? options = null)
     {
-        "a digitally signed PDF is submitted" =>
-            Task.FromResult(new OcrResult("This is a digitally signed PDF", null)),
-        "a scanned three-page PDF is submitted with options" => options == ExpectedOptions
-            ? Task.FromResult(new OcrResult("page 1\npage 2", Archive))
-            : Task.FromException<OcrResult>(new InvalidOperationException(
-                $"The API did not pass the requested options to the processor: {options}")),
-        "a plain text document is submitted" =>
-            Task.FromException<OcrResult>(new OcrUnsupportedMediaTypeException("Unsupported media type: text/plain.")),
-        "a PNG image containing text is submitted" =>
-            Task.FromResult(new OcrResult("This is a test document.", Archive)),
-        "a scanned three-page PDF is submitted" =>
-            Task.FromResult(new OcrResult("page 1\npage 2\npage 3", Archive)),
-        "a PNG image without text is submitted" =>
-            Task.FromResult(new OcrResult(string.Empty, Archive)),
-        "a corrupt PNG image is submitted" =>
-            Task.FromException<OcrResult>(new OcrInvalidInputException("The image could not be decoded.")),
-        "the OCR engine fails on a valid image" =>
-            Task.FromException<OcrResult>(new InvalidOperationException("OCR engine failed")),
-        _ => throw new InvalidOperationException($"Unknown provider state: '{_state}'."),
-    };
+        // Each scenario has the MIME type used by its Pact request.
+        var expectedMimeType = _state switch
+        {
+            "a digitally signed PDF is submitted" or
+            "a scanned three-page PDF is submitted with options" or
+            "a scanned three-page PDF is submitted" => "application/pdf",
+            "a PNG image containing text is submitted" or
+            "a PNG image without text is submitted" or
+            "a corrupt PNG image is submitted" or
+            "the OCR engine fails on a valid image" => "image/png",
+            "a plain text document is submitted" => "text/plain",
+            _ => null,
+        };
+
+        if (expectedMimeType is not null && mimeType != expectedMimeType)
+        {
+            var message = $"State '{_state}': expected MIME type '{expectedMimeType}', received '{mimeType}'.";
+            _mimeMismatches.Enqueue(message);
+            return Task.FromException<OcrResult>(new ProviderMimeMismatchException(message));
+        }
+
+        return _state switch
+        {
+            "a digitally signed PDF is submitted" =>
+                Task.FromResult(new OcrResult("This is a digitally signed PDF", null)),
+            "a scanned three-page PDF is submitted with options" => options == ExpectedOptions
+                ? Task.FromResult(new OcrResult("page 1\npage 2", Archive))
+                : Task.FromException<OcrResult>(new InvalidOperationException(
+                    $"The API did not pass the requested options to the processor: {options}")),
+            "a plain text document is submitted" =>
+                Task.FromException<OcrResult>(new OcrUnsupportedMediaTypeException("Unsupported media type: text/plain.")),
+            "a PNG image containing text is submitted" =>
+                Task.FromResult(new OcrResult("This is a test document.", Archive)),
+            "a scanned three-page PDF is submitted" =>
+                Task.FromResult(new OcrResult("page 1\npage 2\npage 3", Archive)),
+            "a PNG image without text is submitted" =>
+                Task.FromResult(new OcrResult(string.Empty, Archive)),
+            "a corrupt PNG image is submitted" =>
+                Task.FromException<OcrResult>(new OcrInvalidInputException("The image could not be decoded.")),
+            "the OCR engine fails on a valid image" =>
+                Task.FromException<OcrResult>(new InvalidOperationException("OCR engine failed")),
+            _ => throw new InvalidOperationException($"Unknown provider state: '{_state}'."),
+        };
+    }
 }
+
+internal sealed class ProviderMimeMismatchException(string message) : Exception(message);

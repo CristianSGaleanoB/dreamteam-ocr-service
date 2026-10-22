@@ -22,6 +22,10 @@ public sealed class OcrServiceProviderVerificationTests(ITestOutputHelper output
             .WithFileSource(new FileInfo(PactPaths.OcrAclPact))
             .WithProviderStateUrl(new Uri(baseAddress, ProviderStateStartupFilter.Path))
             .Verify();
+
+        // An API error handler may map the mismatch to an otherwise expected
+        // error response, so the HTTP response alone cannot detect every mismatch.
+        Assert.Empty(host.MimeMismatches);
     }
 }
 
