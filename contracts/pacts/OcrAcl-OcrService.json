@@ -1,0 +1,640 @@
+{
+  "consumer": {
+    "name": "OcrAcl"
+  },
+  "interactions": [
+    {
+      "description": "OCR-01: a PNG image containing text",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a PNG image containing text is submitted"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "content": "c2FtcGxlLWRvY3VtZW50LWJ5dGVz",
+            "mimeType": "image/png"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "X-Correlation-Id": [
+            "7d1c2a0e-3b54-4e9c-9a53-1f0c2d6b8e41"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/ocr"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "archive": {
+              "content": "JVBERi0xLjcgc2FtcGxlLWFyY2hpdmU=",
+              "mimeType": "application/pdf"
+            },
+            "text": "This is a test document."
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.archive.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            },
+            "$.text": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "OCR-02: a scanned multipage PDF",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a scanned three-page PDF is submitted"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "content": "c2FtcGxlLWRvY3VtZW50LWJ5dGVz",
+            "mimeType": "application/pdf"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "X-Correlation-Id": [
+            "7d1c2a0e-3b54-4e9c-9a53-1f0c2d6b8e41"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/ocr"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "archive": {
+              "content": "JVBERi0xLjcgc2FtcGxlLWFyY2hpdmU=",
+              "mimeType": "application/pdf"
+            },
+            "text": "page 1\npage 2\npage 3"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.archive.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            },
+            "$.text": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "OCR-03: a PNG image without text",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a PNG image without text is submitted"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "content": "c2FtcGxlLWRvY3VtZW50LWJ5dGVz",
+            "mimeType": "image/png"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "X-Correlation-Id": [
+            "7d1c2a0e-3b54-4e9c-9a53-1f0c2d6b8e41"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/ocr"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "archive": {
+              "content": "JVBERi0xLjcgc2FtcGxlLWFyY2hpdmU=",
+              "mimeType": "application/pdf"
+            },
+            "text": ""
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.archive.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "OCR-04: a corrupt PNG image",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a corrupt PNG image is submitted"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "content": "c2FtcGxlLWRvY3VtZW50LWJ5dGVz",
+            "mimeType": "image/png"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "X-Correlation-Id": [
+            "7d1c2a0e-3b54-4e9c-9a53-1f0c2d6b8e41"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/ocr"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "status": 422,
+            "title": "The document could not be processed.",
+            "type": "urn:ocr:invalid-input"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.title": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 422
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "OCR-05: an OCR engine failure on a valid image",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the OCR engine fails on a valid image"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "content": "c2FtcGxlLWRvY3VtZW50LWJ5dGVz",
+            "mimeType": "image/png"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "X-Correlation-Id": [
+            "7d1c2a0e-3b54-4e9c-9a53-1f0c2d6b8e41"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/ocr"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "status": 500,
+            "title": "The document could not be processed.",
+            "type": "urn:ocr:engine-failure"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.title": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 500
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "OCR-25: a scanned PDF with processing options",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a scanned three-page PDF is submitted with options"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "content": "c2FtcGxlLWRvY3VtZW50LWJ5dGVz",
+            "mimeType": "application/pdf",
+            "options": {
+              "clean": "clean-final",
+              "deskew": false,
+              "imageDpi": 72,
+              "maxImagePixels": 89478485,
+              "mode": "redo",
+              "pages": 2,
+              "produceArchive": true,
+              "rotate": true
+            }
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "X-Correlation-Id": [
+            "7d1c2a0e-3b54-4e9c-9a53-1f0c2d6b8e41"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/ocr"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "archive": {
+              "content": "JVBERi0xLjcgc2FtcGxlLWFyY2hpdmU=",
+              "mimeType": "application/pdf"
+            },
+            "text": "page 1\npage 2"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.archive.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            },
+            "$.text": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "OCR-30: a digitally signed PDF",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a digitally signed PDF is submitted"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "content": "c2FtcGxlLWRvY3VtZW50LWJ5dGVz",
+            "mimeType": "application/pdf"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "X-Correlation-Id": [
+            "7d1c2a0e-3b54-4e9c-9a53-1f0c2d6b8e41"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/ocr"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "archive": null,
+            "text": "This is a digitally signed PDF"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.text": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "OCR-36: an unsupported media type",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a plain text document is submitted"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "content": "c2FtcGxlLWRvY3VtZW50LWJ5dGVz",
+            "mimeType": "text/plain"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "X-Correlation-Id": [
+            "7d1c2a0e-3b54-4e9c-9a53-1f0c2d6b8e41"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/ocr"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "status": 415,
+            "title": "The document could not be processed.",
+            "type": "urn:ocr:unsupported-media-type"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.title": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 415
+      },
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pactRust": {
+      "ffi": "0.4.27",
+      "models": "1.2.8"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "OcrService"
+  }
+}
