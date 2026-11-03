@@ -17,8 +17,8 @@ OCR microservice of the Dream Team project, built with ASP.NET Core (.NET 10).
 
 **Out of scope (this story)**
 
-- OCR engines, message broker, storage and database implementations.
-- Business logic, domain model and event contracts.
+- OCR engines, Valkey/Redis Streams, object storage and database implementations.
+- Business logic and domain model beyond the versioned US019 event-contract snapshots and tests.
 - Any REST endpoint other than `/health`.
 
 ## Related documents
@@ -66,10 +66,9 @@ ocr-service/
 │   ├── OcrService.Application.Tests/
 │   ├── OcrService.Architecture.Tests/
 │   ├── OcrService.Behavior.Guide/      # OCR-01..43 behavior tests, RED (outside the solution)
-│   ├── OcrService.Contract.Consumer/   # Pact consumer tests, generate the contract
-│   ├── OcrService.Contract.Provider/   # Pact provider verification, RED (outside the solution)
+│   ├── OcrService.EventContract.Tests/ # Green checks of the canonical ACL event contract
 │   └── OcrService.Domain.Tests/
-├── contracts/pacts/           # versioned Pact files (see contracts/README.md)
+├── contracts/                 # event-contract documentation (see contracts/README.md)
 ├── Directory.Build.props      # shared build settings (net10.0, nullable, warnings as errors)
 ├── Directory.Packages.props   # central package versions
 ├── global.json                # pinned .NET SDK
@@ -111,16 +110,18 @@ The build treats warnings as errors. All tests in `OcrService.sln` must pass.
 
 ### Tests that guide the OCR implementation (US019)
 
-Two suites are intentionally outside `OcrService.sln` because they are RED until
-the OCR implementation exists. They are the acceptance tests for it:
+The behavior guide is intentionally outside `OcrService.sln` because it is RED
+until the OCR implementation exists. It is the acceptance guide for the worker:
 
 | Suite | Asserts | Run |
 |---|---|---|
 | `OcrService.Behavior.Guide` | OCR-01..43: behavior of `IOcrProcessor` on the shared Paperless corpus, plus the option-to-engine rules | see its README |
-| `OcrService.Contract.Provider` | `OcrService.Api` honors `contracts/pacts/OcrAcl-OcrService.json` | see `contracts/README.md` |
+| `OcrService.EventContract.Tests` | The local, versioned snapshot of ACL schemas and examples for `ocr.document-received.v1` and `ocr.completed.v1` | runs with the solution (GREEN) |
 
-The consumer side of the contract (`OcrService.Contract.Consumer`) is GREEN and
-runs with the solution.
+The integration contract is asynchronous: Paperless calls its HTTP ACL; the ACL
+publishes `ocr.document-received.v1` to Valkey/Redis Streams using Claim Check;
+the OCR worker publishes `ocr.completed.v1`. No `POST /v1/ocr` contract or inline
+document/archive bytes are part of this boundary.
 
 ## First run
 

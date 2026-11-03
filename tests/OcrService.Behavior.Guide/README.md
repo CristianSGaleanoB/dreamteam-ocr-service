@@ -20,10 +20,10 @@ absence of text, empty text, and "archive is a readable PDF" or "no archive".
 The tests call the application port `IOcrProcessor` and `OcrEngineParameters.From`.
 `OcrProcessor` and `OcrEngineParameters.From` are skeletons that throw
 `NotImplementedException`; the implementation story replaces their bodies. The port
-is an in-process design proposal, not an event schema. The HTTP boundary is
-specified separately by the Pact contract in `contracts/README.md`. The
-byte-array representation, `OcrOptions` defaults and the constructors are
-provisional and may evolve during implementation.
+is an in-process design proposal, not an event schema. The asynchronous event
+boundary is documented in `contracts/README.md`; this guide remains independent of
+its transport. The byte-array representation, `OcrOptions` defaults and the
+constructors are provisional and may evolve during implementation.
 
 ## Current RED
 

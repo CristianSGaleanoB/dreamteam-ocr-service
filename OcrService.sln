@@ -23,7 +23,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OcrService.Api.Tests", "tes
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OcrService.Application.Tests", "tests\OcrService.Application.Tests\OcrService.Application.Tests.csproj", "{B169071D-9FCC-446E-B904-35A3AC9E7EDE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OcrService.Contract.Consumer", "tests\OcrService.Contract.Consumer\OcrService.Contract.Consumer.csproj", "{A459E132-98F2-4DEB-8F49-8511AD950686}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OcrService.EventContract.Tests", "tests\OcrService.EventContract.Tests\OcrService.EventContract.Tests.csproj", "{A459E132-98F2-4DEB-8F49-8511AD950686}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
