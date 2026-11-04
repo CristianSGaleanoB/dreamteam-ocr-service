@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Intentionally outside OcrService.sln: RED until OcrProcessor is implemented. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OcrService.Application\OcrService.Application.csproj" />
+    <PackageReference Include="PdfPig" VersionOverride="0.1.16" />
+  </ItemGroup>
+</Project>
