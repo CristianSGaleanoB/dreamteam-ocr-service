@@ -1,0 +1,8 @@
+services:
+  ocr-service:
+    environment:
+      Broker__IsolatedGeneral: "true"
+      Broker__IsolatedSynthetic: "false"
+      Database__IsolatedGeneral: "true"
+      Database__IsolatedSynthetic: "false"
+      ConnectionStrings__OcrDb: ${ConnectionStrings__OcrDb:?OCR database connection required}
