@@ -1,0 +1,110 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
+using OcrService.Application.Jobs;
+using OcrService.Infrastructure.Persistence;
+using PaperlessAcl.Contracts;
+
+namespace OcrService.Api;
+
+/// <summary>Protected diagnostic status (SVC-6). DRAFT security code pending the owner's Critical
+/// review. Status is never a result channel: completion reaches the monolith only by event.</summary>
+public static class DiagnosticEndpoints
+{
+    public const string StatusReadPolicy = "OcrStatusRead";
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        Converters = { new JsonStringEnumConverter<DiagnosticJobState>(JsonNamingPolicy.SnakeCaseLower) }
+    };
+
+    /// <summary>Returns false and registers nothing unless <c>Diagnostics:Enabled</c> is true.</summary>
+    public static bool AddOcrDiagnostics(this IServiceCollection services, IConfiguration configuration)
+    {
+        if (!configuration.GetValue<bool>("Diagnostics:Enabled")) return false;
+        services.AddOptions<DiagnosticsAuthenticationOptions>().BindConfiguration(DiagnosticsAuthenticationOptions.Section)
+            .Validate(options => options.IsValid(), "Invalid diagnostics authentication configuration.").ValidateOnStart();
+        if (!services.Any(descriptor => descriptor.ServiceType == typeof(IJobStatusReader)))
+            services.AddOcrPersistence(configuration);
+
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .Configure<IOptions<DiagnosticsAuthenticationOptions>>((jwt, settings) => Configure(jwt, settings.Value));
+        services.AddSingleton<IAuthorizationHandler, StatusScopeHandler>();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(StatusReadPolicy, policy => policy.RequireAuthenticatedUser().AddRequirements(new StatusScopeRequirement()))
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        return true;
+    }
+
+    public static void MapOcrDiagnostics(this IEndpointRouteBuilder endpoints) =>
+        endpoints.MapGet("/ocr/jobs/{requestId:guid}", GetStatus).RequireAuthorization(StatusReadPolicy);
+
+    private static void Configure(JwtBearerOptions jwt, DiagnosticsAuthenticationOptions settings)
+    {
+        jwt.Authority = settings.Authority;
+        jwt.RequireHttpsMetadata = !settings.AllowInsecureIsolatedAuthority;
+        jwt.BackchannelTimeout = TimeSpan.FromSeconds(settings.MetadataTimeoutSeconds);
+        jwt.RefreshInterval = TimeSpan.FromSeconds(settings.RefreshIntervalSeconds);
+        jwt.AutomaticRefreshInterval = TimeSpan.FromSeconds(settings.AutomaticRefreshIntervalSeconds);
+        jwt.RefreshOnIssuerKeyNotFound = true;
+        jwt.MapInboundClaims = false;
+        jwt.IncludeErrorDetails = false;
+        jwt.SaveToken = false;
+        jwt.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true, ValidIssuer = settings.Authority,
+            ValidateAudience = true, ValidAudience = settings.Audience,
+            RequireSignedTokens = true, ValidateIssuerSigningKey = true,
+            ValidateLifetime = true, RequireExpirationTime = true,
+            ClockSkew = TimeSpan.FromSeconds(settings.ClockSkewSeconds),
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+            IncludeTokenOnFailedValidation = false
+        };
+    }
+
+    private static async Task<IResult> GetStatus(Guid requestId, JobStatusQuery query, ClaimsPrincipal user,
+        ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        var logger = loggers.CreateLogger("OcrService.Diagnostics");
+        try
+        {
+            var status = await query.GetAsync(requestId, cancellationToken);
+            if (status is null) return Results.NotFound();
+            logger.LogInformation(
+                "OCR diagnostic status served for {RequestId} generation {AttemptGeneration} correlation {CorrelationId} state {State} client {Client}",
+                status.RequestId, status.AttemptGeneration, status.CorrelationId, status.State, user.FindFirstValue("azp"));
+            return Results.Json(status, Json);
+        }
+        catch (OcrStorageException error)
+        {
+            logger.LogWarning("OCR diagnostic status unavailable for {RequestId}: {StorageFailureKind}", requestId, error.Kind);
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Exception error) when (error is InvalidDataException or ContractException)
+        {
+            logger.LogError("OCR diagnostic status rejected an invalid stored record for {RequestId}", requestId);
+            return Results.StatusCode(StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    private sealed class StatusScopeRequirement : IAuthorizationRequirement;
+
+    /// <summary>Exact, case-sensitive match on one space-delimited <c>scope</c> claim token.</summary>
+    private sealed class StatusScopeHandler(IOptions<DiagnosticsAuthenticationOptions> settings)
+        : AuthorizationHandler<StatusScopeRequirement>
+    {
+        protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, StatusScopeRequirement requirement)
+        {
+            if (context.User.FindAll("scope").SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Contains(settings.Value.StatusScope, StringComparer.Ordinal))
+                context.Succeed(requirement);
+            return Task.CompletedTask;
+        }
+    }
+}
