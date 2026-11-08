@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OcrService.Api\OcrService.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Reuses the API tests' engine-startup fixture instead of duplicating it. -->
+    <Compile Include="../OcrService.Api.Tests/EngineWebApplicationFactory.cs" Link="EngineWebApplicationFactory.cs" />
+  </ItemGroup>
+</Project>
