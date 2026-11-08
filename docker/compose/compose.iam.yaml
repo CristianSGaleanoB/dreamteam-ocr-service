@@ -1,0 +1,77 @@
+# Official local IAM configuration. Reuses the existing Keycloak/PostgreSQL stack
+# and SVC-6 policy; activation and Critical review are separate gates.
+name: iam
+services:
+  postgres:
+    image: postgres:18.4
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Supply the existing private IAM database password}
+    volumes:
+      - iam-data:/var/lib/postgresql
+    networks: [iam]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U keycloak -d keycloak']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: [start, --import-realm]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Supply the existing private IAM database password}
+      KC_HOSTNAME: https://keycloak:${KEYCLOAK_HTTPS_PORT:-18443}
+      KC_HOSTNAME_STRICT: 'true'
+      KC_HTTP_ENABLED: 'false'
+      KC_HTTPS_PORT: ${KEYCLOAK_HTTPS_PORT:-18443}
+      KC_HTTPS_CERTIFICATE_FILE: /run/keycloak-tls/server.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /run/keycloak-tls/server.key
+      KC_HEALTH_ENABLED: 'true'
+      KC_HTTP_MANAGEMENT_SCHEME: http
+      KEYCLOAK_ACL_CLIENT_SECRET: ${KEYCLOAK_ACL_CLIENT_SECRET:?Supply the existing private ACL client credential}
+      KEYCLOAK_OPERATOR_CLIENT_SECRET: ${KEYCLOAK_OPERATOR_CLIENT_SECRET:?Supply the existing private operator client credential}
+      KEYCLOAK_DJANGO_CLIENT_SECRET: ${KEYCLOAK_DJANGO_CLIENT_SECRET:?Supply the private Django connector client credential}
+    ports:
+      - '127.0.0.1:${KEYCLOAK_HTTPS_PORT:-18443}:${KEYCLOAK_HTTPS_PORT:-18443}'
+    volumes:
+      - type: bind
+        source: ../keycloak/ocr-realm.json
+        target: /opt/keycloak/data/import/ocr-svc6-realm.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KEYCLOAK_TLS_CERT_FILE:?Supply the existing absolute server certificate chain path}
+        target: /run/keycloak-tls/server.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KEYCLOAK_TLS_KEY_FILE:?Supply the existing absolute TLS private key path}
+        target: /run/keycloak-tls/server.key
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [iam]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3; grep -q '200 OK' <&3"
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 40s
+networks:
+  iam:
+    driver: bridge
+volumes:
+  iam-data:

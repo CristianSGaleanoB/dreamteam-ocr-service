@@ -1,0 +1,37 @@
+# Official opt-in OCR diagnostics connection to the existing IAM component.
+# Select explicitly with compose.yaml after the required security review.
+services:
+  ocr-service:
+    ports: !override
+      - '127.0.0.1:${HTTP_PORT:-18081}:8080'
+    environment:
+      Diagnostics__Enabled: 'true'
+      Authentication__Authority: https://keycloak:${KEYCLOAK_HTTPS_PORT:-18443}/realms/ocr-svc6
+      Authentication__Audience: ocr-service
+      Authentication__StatusScope: ocr.status.read
+      Authentication__ClockSkewSeconds: ${Authentication__ClockSkewSeconds:?Supply the approved clock skew}
+      Authentication__MetadataTimeoutSeconds: ${Authentication__MetadataTimeoutSeconds:?Supply the approved metadata timeout}
+      Authentication__RefreshIntervalSeconds: ${Authentication__RefreshIntervalSeconds:?Supply the approved refresh interval}
+      Authentication__AutomaticRefreshIntervalSeconds: ${Authentication__AutomaticRefreshIntervalSeconds:?Supply the approved automatic refresh interval}
+      Authentication__AllowInsecureIsolatedAuthority: 'false'
+      ConnectionStrings__OcrDb: ${ConnectionStrings__OcrDb:?Supply the existing private OCR database connection}
+      Database__IsolatedSynthetic: 'true'
+      Database__AllowUnencryptedIsolatedDatabase: 'false'
+      SSL_CERT_FILE: /run/keycloak-tls/ca.pem
+      NO_PROXY: keycloak,localhost,127.0.0.1
+      Broker__Enabled: 'false'
+      Artifacts__Enabled: 'false'
+      Trust__Enabled: 'false'
+    volumes:
+      - type: bind
+        source: ${KEYCLOAK_CA_CERT_FILE:?Supply the existing absolute public CA bundle path}
+        target: /run/keycloak-tls/ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - official-iam
+networks:
+  official-iam:
+    external: true
+    name: sd6-ocr-iam_iam
