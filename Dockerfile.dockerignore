@@ -1,0 +1,27 @@
+# Shared by the API and explicit migration targets.
+**
+!Dockerfile
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src/
+!src/**
+!contracts/
+!contracts/**
+!tools/OcrService.Database.Migrate/**
+
+**/.git
+**/.gitignore
+**/.env
+**/.env.*
+**/.venv
+**/bin
+**/obj
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12

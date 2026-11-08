@@ -1,39 +1,46 @@
 # syntax=docker/dockerfile:1
-# Specifies the Dockerfile syntax version to use
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
-# Uses the .NET 10 SDK image to build the application and names this stage "build"
+FROM mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2 AS build
 WORKDIR /src
-# Sets /src as the working directory inside the container
-
-# Copy build configuration and project files first to maximize layer caching
 COPY global.json Directory.Build.props Directory.Packages.props ./
-# Copies the .NET SDK and shared build configuration files
+COPY contracts/runtime/ contracts/runtime/
 COPY src/OcrService.Domain/OcrService.Domain.csproj src/OcrService.Domain/
-# Copies the Domain project file
 COPY src/OcrService.Application/OcrService.Application.csproj src/OcrService.Application/
-# Copies the Application project file
 COPY src/OcrService.Infrastructure/OcrService.Infrastructure.csproj src/OcrService.Infrastructure/
-# Copies the Infrastructure project file
 COPY src/OcrService.Api/OcrService.Api.csproj src/OcrService.Api/
-# Copies the API project file
-RUN dotnet restore src/OcrService.Api/OcrService.Api.csproj
-# Restores NuGet dependencies for the API project and its referenced projects
-
+RUN dotnet restore src/OcrService.Api/OcrService.Api.csproj -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false
 COPY src/ src/
-# Copies the complete source code into the container
-RUN dotnet publish src/OcrService.Api/OcrService.Api.csproj \
-    -c Release -o /app/publish --no-restore /p:UseAppHost=false
+RUN dotnet publish src/OcrService.Api/OcrService.Api.csproj -c Release -o /app/publish --no-restore -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false /p:UseAppHost=false
 
-# Defines the final stage for running the application
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
-# Uses the lightweight ASP.NET Core 10 runtime image without the full SDK
+FROM mcr.microsoft.com/dotnet/aspnet@sha256:8af87eba5e7cdafb1514d7388be287365da97c132509e84dfe252ffd552398ca AS dotnet-runtime
+FROM ghcr.io/astral-sh/uv@sha256:768543c09cfe47d3d08c3cbfffadead2029a96d19c3c05285c8b6c6f637aa3a8 AS engine
+RUN sed -i 's@http://deb.debian.org/debian-security@https://snapshot.debian.org/archive/debian-security/20261104T000000Z/@; s@http://deb.debian.org/debian@https://snapshot.debian.org/archive/debian/20261104T000000Z/@' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Check-Valid-Until=false update \
+    && apt-get install --yes --no-install-recommends ghostscript=10.05.1~dfsg-1+deb13u1 libgs10=10.05.1~dfsg-1+deb13u1 libgs10-common=10.05.1~dfsg-1+deb13u1 libgs-common=10.05.1~dfsg-1+deb13u1 tesseract-ocr=5.5.0-1+b1 tesseract-ocr-eng=1:4.1.0-2 poppler-utils=25.03.0-5+deb13u4 libpoppler147=25.03.0-5+deb13u4 qpdf=12.2.0-1 libicu76 unpaper \
+    && rm -rf /var/lib/apt/lists/*
+COPY contracts/engine-requirements.txt /opt/engine-requirements.txt
+RUN uv venv /opt/ocr --python /usr/local/bin/python3 \
+    && uv pip install --python /opt/ocr/bin/python --require-hashes --only-binary=:all: --no-deps -r /opt/engine-requirements.txt \
+    && echo '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2  /usr/share/tesseract-ocr/5/tessdata/eng.traineddata' | sha256sum -c - \
+    && test "$(/opt/ocr/bin/ocrmypdf --version)" = '17.12.1' \
+    && test "$(gs --version)" = '10.05.1'
+COPY --from=dotnet-runtime /usr/share/dotnet /usr/share/dotnet
+ENV PATH="/opt/ocr/bin:/usr/share/dotnet:/usr/local/bin:/usr/bin:/bin" DOTNET_ROOT=/usr/share/dotnet PYTHONDONTWRITEBYTECODE=1 OMP_THREAD_LIMIT=1
 WORKDIR /app
-# Sets /app as the working directory
+USER 1654:1654
+
+FROM build AS migration-build
+COPY tools/OcrService.Database.Migrate/ tools/OcrService.Database.Migrate/
+RUN dotnet publish tools/OcrService.Database.Migrate/OcrService.Database.Migrate.csproj -c Release -o /app/migration -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false /p:UseAppHost=false
+
+FROM dotnet-runtime AS migration
+WORKDIR /app
+USER 1654:1654
+COPY --from=migration-build /app/migration .
+ENTRYPOINT ["dotnet", "OcrService.Database.Migrate.dll"]
+
+FROM engine AS final
+ENV ASPNETCORE_HTTP_PORTS=8080
 COPY --from=build /app/publish .
-# Copies the published application from the build stage
-USER $APP_UID
-# Runs the application using the non-root user defined by the image
+COPY contracts/ contracts/
 EXPOSE 8080
-# Documents port 8080 as the container's application port
 ENTRYPOINT ["dotnet", "OcrService.Api.dll"]
-# Starts the API by running its main assembly with dotnet
