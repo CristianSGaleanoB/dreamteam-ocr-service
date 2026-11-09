@@ -2,7 +2,10 @@
 
 OCR microservice of the Dream Team project, built with ASP.NET Core (.NET 10).
 
-> **Status:** project initialization (US-016). The service is empty but buildable, testable and runnable. It exposes only a health endpoint and the OpenAPI document.
+> **Historical scope:** project initialization (US-016). The service is empty but buildable, testable and runnable. It exposes only a health endpoint and the OpenAPI document.
+
+Current bounded implementation and review state: [status.md](status.md). Repository layout,
+move mapping and verification: [repository structure](specs/repository-structure.md).
 
 ## Purpose and scope
 
@@ -56,26 +59,25 @@ NuGet package versions are managed centrally in `Directory.Packages.props`.
 
 ```text
 ocr-service/
-├── src/
-│   ├── OcrService.Domain/
-│   ├── OcrService.Application/
-│   ├── OcrService.Infrastructure/
-│   └── OcrService.Api/
-├── tests/
-│   ├── OcrService.Api.Tests/
-│   ├── OcrService.Application.Tests/
-│   ├── OcrService.Architecture.Tests/
-│   ├── OcrService.Behavior.Guide/      # OCR-01..43 behavior tests, RED (outside the solution)
-│   ├── OcrService.EventContract.Tests/ # Green checks of the canonical ACL event contract
-│   └── OcrService.Domain.Tests/
-├── contracts/                 # event-contract documentation (see contracts/README.md)
-├── Directory.Build.props      # shared build settings (net10.0, nullable, warnings as errors)
-├── Directory.Packages.props   # central package versions
-├── global.json                # pinned .NET SDK
-├── Dockerfile
-├── docker-compose.yml
-├── .env.example
-├── .gitlab-ci.yml
+├── src/                       # Api, Application, Domain, Infrastructure (unchanged)
+├── tests/                     # Existing unit, contract and integration projects
+├── contracts/
+│   ├── catalog/               # Digest-pinned canonical distribution
+│   ├── runtime/               # Vendored validators; retained namespaces
+│   └── events/                # Historical prototype regression fixtures
+├── docker/
+│   ├── compose/               # Base, diagnostics overlays and standalone IAM
+│   └── keycloak/              # Unchanged realm and IAM runbook
+├── tools/
+│   ├── OcrService.Database.Migrate/  # Explicit production migration entry point
+│   └── testing/               # Synthetic transport and interruption hosts
+├── ci/                       # Test settings; pipeline entry point stays at root
+├── specs/                    # Service implementation specifications
+├── Directory.Build.props
+├── Directory.Packages.props
+├── global.json
+├── Dockerfile                # Root build entry point; unchanged context and COPY paths
+├── .env.example              # One public inventory; render separate runtime sources
 └── OcrService.sln
 ```
 
@@ -83,7 +85,27 @@ Code inside each layer is organized by feature (for example `Jobs`, `Engines`), 
 
 ## Configuration
 
-Variables are read from a `.env` file used by Docker Compose. Copy `.env.example` to `.env` to create it. `.env` is ignored by Git.
+The [official Keycloak component](docker/keycloak/README.md) implements the owner's selected IAM
+configuration using the existing SVC-6 JWT policy. `docker/compose/compose.keycloak.yaml` is the
+explicit OCR connection override; it requires private configuration and security review.
+Isolated demo functionality has been retired. Earlier PoC/demo records remain
+historical evidence; see the [cleanup classification](../specs/verification/obsolete-demo-cleanup.md).
+
+[Base Compose](docker/compose/compose.yaml) optionally injects root `.env` into OCR.
+OCR settings are in [`.env.example`](.env.example), and independent IAM settings
+are in [`iam/.env.example`](iam/.env.example). From `ocr-service/`, copy each
+component's example only when its private file is missing:
+
+```bash
+umask 077
+cp .env.example .env
+(cd iam && cp .env.example .env)
+```
+
+Preserve existing private files and complete reviewed values without printing them.
+Keep IAM credentials only in `iam/.env`, used explicitly by the IAM command.
+Direct .NET launchers still require environment injection. See
+[Docker configuration](docker/README.md).
 
 | Variable | Description | Default |
 |---|---|---|
@@ -126,11 +148,12 @@ document/archive bytes are part of this boundary.
 ## First run
 
 ```bash
-cp .env.example .env
-docker compose up --build -d
+umask 077
+cp .env.example .env  # Only if missing; complete reviewed values before startup
+docker compose -f docker/compose/compose.yaml up --build -d
 for i in $(seq 1 20); do curl -fsS http://localhost:8080/health && break || sleep 1; done
 curl -i http://localhost:8080/openapi/v1.json
-docker compose down
+docker compose -f docker/compose/compose.yaml down
 ```
 
 - `GET /health` must return `200 OK`.
