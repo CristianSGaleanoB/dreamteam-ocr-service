@@ -13,6 +13,7 @@ variables:
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
   NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+  AS_CI: "runuser -u ciuser -- env HOME=/home/ciuser"
 
 default:
   image: mcr.microsoft.com/dotnet/sdk:10.0
@@ -23,6 +24,11 @@ default:
         - global.json
     paths:
       - .nuget/packages
+
+.nonroot:
+  script:
+    - useradd --create-home --shell /bin/bash ciuser
+    - chown -R ciuser:ciuser "$CI_PROJECT_DIR"
 
 restore:
   stage: restore
@@ -37,17 +43,20 @@ build:
 test:
   stage: test
   script:
-    - dotnet test OcrService.sln -c Release
+    - !reference [.nonroot, script]
+    - $AS_CI dotnet test OcrService.sln -c Release
 
 ocr-contracts:
   stage: test
   variables:
     DOTNET_GENERATE_ASPNET_CERTIFICATE: "false"
   script:
+    - !reference [.nonroot, script]
     - mkdir -p ci-results
     - cp contracts/manifest.sha256 ci-results/catalog.sha256
-    - dotnet test tests/OcrService.EventContract.Tests/OcrService.EventContract.Tests.csproj -c Release -warnaserror -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false --settings ci/ocr-contracts.runsettings --logger "trx;LogFileName=event-contracts.trx" --results-directory ci-results
-    - dotnet test tests/OcrService.Api.Tests/OcrService.Api.Tests.csproj -c Release -warnaserror -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false --settings ci/ocr-contracts.runsettings --logger "trx;LogFileName=api-startup.trx" --results-directory ci-results
+    - chown -R ciuser:ciuser ci-results
+    - $AS_CI dotnet test tests/OcrService.EventContract.Tests/OcrService.EventContract.Tests.csproj -c Release -warnaserror -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false --settings ci/ocr-contracts.runsettings --logger "trx;LogFileName=event-contracts.trx" --results-directory ci-results
+    - $AS_CI dotnet test tests/OcrService.Api.Tests/OcrService.Api.Tests.csproj -c Release -warnaserror -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false --settings ci/ocr-contracts.runsettings --logger "trx;LogFileName=api-startup.trx" --results-directory ci-results
   artifacts:
     when: always
     paths:
