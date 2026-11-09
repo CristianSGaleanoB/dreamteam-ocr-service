@@ -77,3 +77,17 @@ docker run --rm --platform linux/amd64 `
   mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2 -c `
   'mkdir -p /tmp/work && tar -C /src --exclude=.git --exclude=bin --exclude=obj -cf - . | tar -C /tmp/work -xf - && cd /tmp/work && dotnet test tests/OcrService.Behavior.Guide/OcrService.Behavior.Guide.csproj'
 ```
+
+## SVC-2 construction and verification update (2026-11-04)
+
+The processor now requires an `IOcrEngine` and the canonical validator. `GuideComposition`
+replaces only construction/delegate fixtures and uses the independently qualified engine;
+assertions, case IDs and baseline hashes are preserved. Existing three-argument processing
+calls remain source-compatible. The broad catalog above is still outside the restricted G5
+scope and was not run or made green by SVC-2. Its existing binary corpus is not assumed synthetic.
+The 22 parameter cases passed; real G5 acceptance uses newly generated synthetic inputs in
+`OcrService.Engine.Integration.Tests`, not those broader binary fixtures.
+
+Historical commands above are not agent execution recipes. Agents use explicit ordinary-file
+service-only copies, include the existing `.dockerignore`, omit metadata and build outputs,
+and disable source-control queries/SourceLink. See the [SVC-2 evidence and actual commands](../../specs/overview.md#svc-2-restricted-g5-implementation-and-verification-2026-11-04).
