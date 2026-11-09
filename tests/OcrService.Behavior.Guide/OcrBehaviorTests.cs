@@ -11,7 +11,7 @@ public class OcrBehaviorTests
     public async Task Ocr01_ImageWithTextReturnsRecognizedTextAndOnePageArchive()
     {
         var input = await Fixtures.ReadAsync("simple.png", "c435cd5f9adf306655bd2da3b696393291bbc939a761cf6e9513f8906caf78fd");
-        IOcrProcessor processor = new OcrProcessor();
+        IOcrProcessor processor = GuideComposition.Create();
 
         var result = await processor.ProcessAsync(input, "image/png");
 
@@ -25,7 +25,7 @@ public class OcrBehaviorTests
     public async Task Ocr02_ScannedPdfReturnsTextInPageOrderAndThreePageArchive()
     {
         var input = await Fixtures.ReadAsync("multi-page-images.pdf", "706124ecde3c31616992fa979caed17a726b1c9ccdba70e82a4ff796cea97ccf");
-        IOcrProcessor processor = new OcrProcessor();
+        IOcrProcessor processor = GuideComposition.Create();
 
         var result = await processor.ProcessAsync(input, "application/pdf");
 
@@ -43,7 +43,7 @@ public class OcrBehaviorTests
     public async Task Ocr03_ImageWithoutTextReturnsEmptyTextAndPdfArchive()
     {
         var input = await Fixtures.ReadAsync("no-text-alpha.png", "a0ea205979f49e4ddfb98462be55cb7c175181b90fb7da1c8a3d8614eabaf21b");
-        IOcrProcessor processor = new OcrProcessor();
+        IOcrProcessor processor = GuideComposition.Create();
 
         var result = await processor.ProcessAsync(input, "image/png");
 
@@ -56,7 +56,7 @@ public class OcrBehaviorTests
     [Fact]
     public async Task Ocr04_CorruptImageDoesNotReturnSuccessfulResult()
     {
-        IOcrProcessor processor = new OcrProcessor();
+        IOcrProcessor processor = GuideComposition.Create();
         var input = "not a PNG image"u8.ToArray();
 
         // This application-level error category is proposed, not yet agreed.
@@ -76,7 +76,7 @@ public class OcrBehaviorTests
             engineWasCalled = true;
             return Task.FromException<OcrResult>(engineFailure);
         };
-        IOcrProcessor processor = new OcrProcessor(failingEngine);
+        IOcrProcessor processor = GuideComposition.Create(failingEngine);
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => processor.ProcessAsync(input, "image/png"));
 

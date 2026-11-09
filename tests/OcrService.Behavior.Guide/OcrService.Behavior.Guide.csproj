@@ -2,6 +2,11 @@
   <!-- Intentionally outside OcrService.sln: RED until OcrProcessor is implemented. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\OcrService.Application\OcrService.Application.csproj" />
+    <ProjectReference Include="../../src/OcrService.Infrastructure/OcrService.Infrastructure.csproj" />
     <PackageReference Include="PdfPig" VersionOverride="0.1.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../contracts/**/*" Exclude="../../contracts/**/bin/**;../../contracts/**/obj/**" Link="contracts/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/OcrService.Api/appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

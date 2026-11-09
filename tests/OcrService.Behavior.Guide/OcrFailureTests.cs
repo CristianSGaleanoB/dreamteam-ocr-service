@@ -14,7 +14,7 @@ public class OcrFailureTests
 
         // Proposed injection point only, shared with OCR-05.
         Func<byte[], string, Task<OcrResult>> failingEngine = (_, _) => Task.FromException<OcrResult>(engineFailure);
-        IOcrProcessor processor = new OcrProcessor(failingEngine);
+        IOcrProcessor processor = GuideComposition.Create(failingEngine);
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => processor.ProcessAsync(input, "application/pdf"));
 
@@ -36,7 +36,7 @@ public class OcrFailureTests
             engineWasCalled = true;
             return Task.FromResult(new OcrResult("unexpected", null));
         };
-        IOcrProcessor processor = new OcrProcessor(engine);
+        IOcrProcessor processor = GuideComposition.Create(engine);
 
         await Assert.ThrowsAsync<OcrUnsupportedMediaTypeException>(() => processor.ProcessAsync(input, mimeType));
 
@@ -56,7 +56,7 @@ public class OcrFailureTests
     {
         // Paperless: supported_mime_types / test_score give these eight types a score of 10.
         Func<byte[], string, Task<OcrResult>> engine = (_, _) => Task.FromResult(new OcrResult(string.Empty, null));
-        IOcrProcessor processor = new OcrProcessor(engine);
+        IOcrProcessor processor = GuideComposition.Create(engine);
 
         var outcome = await Record.ExceptionAsync(() => processor.ProcessAsync([1, 2, 3], mimeType));
 

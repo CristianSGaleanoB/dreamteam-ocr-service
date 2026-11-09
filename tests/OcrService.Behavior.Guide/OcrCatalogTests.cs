@@ -15,7 +15,7 @@ public class OcrCatalogTests
     {
         var c = OcrCases.ById(id);
         var input = await Fixtures.ReadAsync(c.Fixture, c.Sha256);
-        IOcrProcessor processor = new OcrProcessor();
+        IOcrProcessor processor = GuideComposition.Create();
 
         var result = await processor.ProcessAsync(input, c.MimeType, c.Options);
 
