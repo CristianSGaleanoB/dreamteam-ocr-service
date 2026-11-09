@@ -1,0 +1,36 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
+using OcrService.Application.Configuration;
+using OcrService.Application.Jobs;
+using OcrService.Infrastructure.Diagnostics;
+
+namespace OcrService.Infrastructure.Persistence;
+
+public static class PersistenceServices
+{
+    /// <summary>Opt-in composition only: registered by isolated messaging or enabled diagnostics, never by default.</summary>
+    public static IServiceCollection AddOcrPersistence(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOcrDatabaseOptions(configuration);
+        services.AddSingleton(provider => new PostgresDatabase(provider.GetRequiredService<IOptions<DatabaseOptions>>().Value,
+            provider.GetRequiredService<ILogger<PostgresDatabase>>()));
+        services.TryAddSingleton<IJobStore>(provider => new PostgresJobStore(provider.GetRequiredService<PostgresDatabase>(),
+            provider.GetRequiredService<PaperlessAcl.Contracts.EventContracts>()));
+        services.AddSingleton<IOutbox>(provider => new PostgresOutbox(provider.GetRequiredService<PostgresDatabase>()));
+        services.AddSingleton<IJobStatusReader>(provider => new PostgresJobStatusReader(provider.GetRequiredService<PostgresDatabase>()));
+        services.AddSingleton<JobStatusQuery>();
+        services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", tags: [ReadinessChecks.Tag]);
+        return services;
+    }
+
+    public static IServiceCollection AddOcrDatabaseOptions(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<DatabaseOptions>().Bind(configuration.GetSection("Database"))
+            .PostConfigure(options => options.ConnectionString = configuration.GetConnectionString("OcrDb") ?? "")
+            .Validate(PostgresDatabase.IsValid, "Invalid isolated OCR database configuration.").ValidateOnStart();
+        return services;
+    }
+}
