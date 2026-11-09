@@ -492,4 +492,5 @@ AGENTS.md
 intent.md
 plan.md
 status.md
-.local
+.localci-results/
+.local/
