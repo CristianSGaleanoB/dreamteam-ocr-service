@@ -2,4 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\OcrService.Application\OcrService.Application.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../contracts/catalog/**/*.json" Link="catalog/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
