@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/OcrService.Infrastructure/OcrService.Infrastructure.csproj" />
+    <None Include="../../contracts/**/*" Exclude="../../contracts/**/bin/**;../../contracts/**/obj/**" Link="contracts/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/*.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
