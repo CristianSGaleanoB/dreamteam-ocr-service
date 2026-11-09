@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\OcrService.Domain\OcrService.Domain.csproj" />
+    <ProjectReference Include="../../contracts/runtime/PaperlessAcl.Contracts.csproj" />
   </ItemGroup>
 </Project>

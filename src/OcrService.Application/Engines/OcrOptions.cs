@@ -10,7 +10,11 @@ public sealed record OcrOptions(
     bool Rotate = false,
     bool Deskew = false,
     OcrClean Clean = OcrClean.None,
-    double? MaxImagePixels = null);
+    double? MaxImagePixels = null,
+    string Language = "eng",
+    string OutputType = "pdf",
+    double RotateThreshold = 12,
+    string ColorConversionStrategy = "RGB");
 
 public enum OcrMode
 {
@@ -27,10 +31,36 @@ public enum OcrClean
     CleanFinal,
 }
 
-// Engine switches derived from the options. Skeleton: the rules are specified by
-// OcrEngineParametersTests and implemented in the implementation story.
+// Engine switches derived from the options, following the legacy OCRmyPDF argument
+// rules (paperless-ngx/src/paperless/parsers/tesseract.py:303-318,368-380).
 public sealed record OcrEngineParameters(bool Clean, bool CleanFinal, bool Deskew, double? MaxImageMegapixels)
 {
-    public static OcrEngineParameters From(OcrOptions options) =>
-        throw new NotImplementedException("OCR engine parameter mapping is not implemented.");
+    private const double PixelsPerMegapixel = 1_000_000.0;
+
+    public static OcrEngineParameters From(OcrOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!Enum.IsDefined(options.Mode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.Mode, "Undefined OCR mode.");
+        }
+
+        if (!Enum.IsDefined(options.Clean))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.Clean, "Undefined OCR clean option.");
+        }
+
+        // OCRmyPDF rejects --clean-final and --deskew together with --redo-ocr, so redo
+        // downgrades clean-final to clean and drops deskew.
+        var isRedo = options.Mode == OcrMode.Redo;
+        var cleanFinal = options.Clean == OcrClean.CleanFinal && !isRedo;
+        var clean = options.Clean == OcrClean.Clean || (options.Clean == OcrClean.CleanFinal && isRedo);
+
+        // Zero disables the engine's pixel limit; a negative value omits the argument.
+        double? maxImageMegapixels = options.MaxImagePixels >= 0
+            ? options.MaxImagePixels / PixelsPerMegapixel
+            : null;
+
+        return new OcrEngineParameters(clean, cleanFinal, options.Deskew && !isRedo, maxImageMegapixels);
+    }
 }

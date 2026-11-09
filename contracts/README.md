@@ -47,3 +47,87 @@ its README for the exact command and current RED expectation.
 
 No worker, object storage adapter, Valkey/Redis adapter, or ACL is implemented
 by these tests.
+
+## Canonical contract distribution (G-A/SVC-3, 2026-11-04)
+
+Added with Claude Code assistance under decision A5 (owner-authorized, 2026-11-04). The
+sections above describe the older prototype snapshot and are unchanged. The snapshot is
+**not** the canonical protocol.
+
+**Authority.** The single authoritative source stays in the monolith repository:
+`paperless-ngx/specs/ocr-migration-design/contracts/` (catalog) and
+`paperless-ngx/PaperlessAcl/src/PaperlessAcl.Contracts/` (team-authored .NET validators).
+This directory holds a digest-pinned, byte-identical **vendored copy**, so the service builds
+without that checkout. Never edit vendored files in place: change the source, then re-vendor.
+Team authorship and reuse across the two projects are owner-confirmed. No software license is
+assigned here, and external redistribution licensing is unresolved (L1).
+
+| Path | Content |
+|---|---|
+| `catalog/` | The 11 executable assets: 6 schemas, `profiles/raster-pdf-force-eng.v1.json`, 4 `vectors/` files. The source `README.md` is documentation and is not vendored. |
+| `runtime/` | `PaperlessAcl.Contracts.csproj` and its three sources. Referenced by `OcrService.Application`; the `PaperlessAcl.Contracts` namespace is kept to avoid churn. |
+| `manifest.sha256` | `<sha256>  <path>` for every `catalog/` file and every `runtime/` `.cs`/`.csproj` (build output excluded). Ordinal path order, LF line endings. |
+| `events/` | Prototype v1 snapshot (above): old-protocol regression only. |
+
+**Integrity.** `OcrService.Infrastructure.Contracts.CanonicalCatalog` verifies the
+distribution before loading any schema. It rejects, with `InvalidDataException`:
+- a manifest whose SHA-256 is not `CanonicalCatalog.PinnedManifestSha256`;
+- a malformed or non-canonical manifest;
+- a missing or modified listed file;
+- an unlisted catalog file or validator source;
+- two schemas with the same `$id`.
+
+This is **loader-level** fail-fast verification. No host loads the catalog at startup yet, so
+API startup enforcement is **not implemented or tested** (Q-A5).
+
+**Re-vendor procedure** (run from `ocr-service/contracts/` after the source change is reviewed):
+
+```bash
+cp ../../paperless-ngx/specs/ocr-migration-design/contracts/*.schema.json catalog/
+cp ../../paperless-ngx/specs/ocr-migration-design/contracts/profiles/*.json catalog/profiles/
+cp ../../paperless-ngx/specs/ocr-migration-design/contracts/vectors/*.json catalog/vectors/
+cp ../../paperless-ngx/PaperlessAcl/src/PaperlessAcl.Contracts/{*.cs,*.csproj} runtime/
+find catalog runtime -type f \( -path 'catalog/*' -o \( \( -name '*.cs' -o -name '*.csproj' \) \
+  -not -path '*/bin/*' -not -path '*/obj/*' \) \) | LC_ALL=C sort | xargs sha256sum > manifest.sha256
+sha256sum manifest.sha256   # put this value in CanonicalCatalog.PinnedManifestSha256
+```
+
+Remove any vendored file that the source no longer contains, then review the manifest diff.
+`CanonicalCatalogTests` fails until the pin, manifest and files agree.
+
+**Protocols and consumers.**
+
+| Protocol | Location | Producers | Consumers | Role |
+|---|---|---|---|---|
+| Canonical v1 events (`urn:sd6:ocr:*`: `DocumentReceived`, `OcrCompleted`, `OcrFailed`) and G5 v2 | `catalog/` (vendored) | `OcrService.Application.TransportTestProcessor` (synthetic outcomes only); ACL `EventExchange` in harnesses | `CanonicalCatalog`; `CanonicalCatalogTests`; `PaperlessAcl` `TransportHarness`/`ContractHarness` | Canonical (A4/A5) |
+| Prototype camelCase v1 (`outcome` = `SUCCESS`…`TIMEOUT`) | `paperless-ngx/PaperlessAcl/contracts/` | `PaperlessAcl.Ocr` prototype host (`OcrVocabulary.cs`) | Prototype ACL tests | Historical; retained until its consumers are replaced. A4 translation applies only at that boundary |
+| Service snapshot of the prototype v1 | `events/` | None in `ocr-service/src` | `OcrEventContractTests` | Old-protocol regression only |
+
+`PaperlessAcl/tests/TransportHarness` references both `PaperlessAcl.Ocr` (source validators)
+and `OcrService.Application` (vendored validators). The two `PaperlessAcl.Contracts`
+assemblies have the same identity and byte-identical sources, so MSBuild unifies them.
+Verified on 2026-11-04 (F30): the harness builds with 0 warnings and its results match the
+pre-change baseline. If the vendored copy lags the source, the harness runs against the
+vendored build, so re-vendor promptly after source changes.
+
+## SVC-2 engine assets (2026-11-04)
+
+`engine-manifest.json` and `engine-requirements.txt` are service-owned engine distribution
+assets, separate from the frozen `catalog/` + `runtime/` unit covered by `manifest.sha256`.
+No published schema, identifier, vector or validator bytes changed. The approved real failure
+codes fit the existing safe-code field; this does not introduce new categories or versions.
+
+The engine manifest records the independently installed approved baseline, tool/traineddata
+fingerprints, dependency/base-image provenance and execution-settings digest. Its exact byte
+SHA-256 is `5f9f3993cf4b854f5ffb3e522a5279ca629c6149c15d7d8693d5e9402a4be978`, pinned in the host
+Engine configuration and available for the existing G5 snapshot engine-manifest binding.
+Startup rejects changed binaries/data, manifest/configuration drift and catalog tampering.
+Changing processing semantics, dependencies or fingerprinted execution settings requires a
+new qualified descriptor/digest and relevant equivalence evidence; never reinterpret a prior
+snapshot. Do not add these service-owned files to the canonical catalog's authority by inference.
+
+The Python requirements contain the OCR-only 29-package closure and wheel hashes derived from
+the verified legacy lock, installed independently using binary-only/hash-checked resolution.
+They do not import, install or execute the Paperless application. The API image exposes health
+and development OpenAPI only; the real processor is not an event publisher or a result endpoint.
+Full scope, image identity, tests and limits: [SVC-2 verification](../specs/overview.md#svc-2-restricted-g5-implementation-and-verification-2026-11-04).

@@ -1,0 +1,76 @@
+using OcrService.Application.Engines;
+
+namespace OcrService.Application.Engines;
+
+public static class EngineArgumentBuilder
+{
+    public static IReadOnlyList<string> Build(
+        OcrOptions options,
+        string source,
+        string output,
+        string sidecar,
+        bool skipTextForAuto = false)
+    {
+        var parameters = OcrEngineParameters.From(options);
+        var args = new List<string>();
+        switch (options.Mode)
+        {
+            case OcrMode.Force:
+                args.Add("--force-ocr");
+                break;
+
+            case OcrMode.Redo:
+                args.Add("--redo-ocr");
+                break;
+
+            case OcrMode.Off:
+                args.Add("--skip-text");
+                break;
+
+            case OcrMode.Auto when skipTextForAuto:
+                args.Add("--skip-text");
+                break;
+        }
+        args.Add("--language");
+        args.Add(options.Language);
+        args.Add("--output-type");
+        args.Add(options.OutputType);
+        if (options.Pages is int pages && pages > 0)
+        {
+            args.Add("--pages");
+            args.Add($"1-{pages}");
+        }
+        if (options.ImageDpi is int dpi && dpi > 0)
+        {
+            args.Add("--image-dpi");
+            args.Add(dpi.ToString());
+        }
+        if (parameters.Clean) args.Add("--clean");
+        if (parameters.CleanFinal) args.Add("--clean-final");
+        if (parameters.Deskew) args.Add("--deskew");
+        if (parameters.MaxImageMegapixels is double megapixels && megapixels >= 0)
+        {
+            args.Add("--max-image-mpixels");
+            args.Add(megapixels.ToString("G", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (options.Rotate) { args.Add("--rotate-pages"); args.Add("--rotate-pages-threshold"); args.Add(options.RotateThreshold.ToString("G", System.Globalization.CultureInfo.InvariantCulture)); }
+        if (!string.Equals(options.ColorConversionStrategy, "RGB", StringComparison.Ordinal))
+        {
+            args.Add("--color-conversion-strategy");
+            args.Add(options.ColorConversionStrategy);
+        }
+        args.Add("--jobs");
+        args.Add("1");
+        args.Add("--no-progress-bar");
+
+        if (options.Pages is not > 0)
+        {
+            args.Add("--sidecar");
+            args.Add(sidecar);
+        }
+
+        args.Add(source);
+        args.Add(output);
+        return args;
+    }
+}
