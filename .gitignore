@@ -487,3 +487,9 @@ $RECYCLE.BIN/
 # Local environment
 .env
 .nuget/
+specs
+AGENTS.md
+intent.md
+plan.md
+status.md
+.local
