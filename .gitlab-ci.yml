@@ -39,6 +39,21 @@ test:
   script:
     - dotnet test OcrService.sln -c Release
 
+ocr-contracts:
+  stage: test
+  variables:
+    DOTNET_GENERATE_ASPNET_CERTIFICATE: "false"
+  script:
+    - mkdir -p ci-results
+    - cp contracts/manifest.sha256 ci-results/catalog.sha256
+    - dotnet test tests/OcrService.EventContract.Tests/OcrService.EventContract.Tests.csproj -c Release -warnaserror -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false --settings ci/ocr-contracts.runsettings --logger "trx;LogFileName=event-contracts.trx" --results-directory ci-results
+    - dotnet test tests/OcrService.Api.Tests/OcrService.Api.Tests.csproj -c Release -warnaserror -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false --settings ci/ocr-contracts.runsettings --logger "trx;LogFileName=api-startup.trx" --results-directory ci-results
+  artifacts:
+    when: always
+    paths:
+      - ci-results/
+    expire_in: 7 days
+
 docker-build:
   stage: docker
   image: docker:latest
