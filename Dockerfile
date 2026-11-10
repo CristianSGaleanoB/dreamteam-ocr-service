@@ -33,9 +33,18 @@ COPY tools/OcrService.Database.Migrate/ tools/OcrService.Database.Migrate/
 RUN dotnet publish tools/OcrService.Database.Migrate/OcrService.Database.Migrate.csproj -c Release -o /app/migration -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false /p:UseAppHost=false
 
 FROM dotnet-runtime AS migration
+
+USER root
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
-USER 1654:1654
 COPY --from=migration-build /app/migration .
+
+USER 1654:1654
+
 ENTRYPOINT ["dotnet", "OcrService.Database.Migrate.dll"]
 
 FROM engine AS final

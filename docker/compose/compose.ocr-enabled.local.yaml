@@ -25,3 +25,10 @@ services:
       PAPERLESS_OCR_G1_ENABLED: "true"
       PAPERLESS_OCR_G5_CONNECTOR_ENABLED: "true"
       PAPERLESS_OCR_I8_INTAKE_ENABLED: "true"
+    volumes:
+      - type: bind
+        source: ../../contracts/catalog
+        target: /opt/ocr-contracts
+        read_only: true
+        bind:
+          create_host_path: false

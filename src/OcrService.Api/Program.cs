@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using OcrService.Application.Jobs;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using OcrService.Api;
@@ -31,6 +33,16 @@ builder.Services.AddOptions<EngineOptions>()
     .ValidateOnStart();
 builder.Services.AddSingleton<EventContracts>(provider =>
     CanonicalCatalog.LoadEventContracts(provider.GetRequiredService<IOptions<EngineOptions>>().Value.ContractsRoot));
+    builder.Services.TryAddSingleton<G5Contracts>(provider =>
+    {
+        var options = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
+
+        return new G5Contracts(
+            CanonicalCatalog.Verify(options.ContractsRoot),
+            options.ManifestSha256);
+    });
+
+    builder.Services.TryAddSingleton<G5JobEventContracts>();
 builder.Services.AddSingleton(provider => new EngineProcessRunner(provider.GetRequiredService<IOptions<EngineOptions>>().Value));
 builder.Services.AddSingleton<IOcrEngine>(provider => new OcrMyPdfEngine(
     provider.GetRequiredService<IOptions<EngineOptions>>().Value, provider.GetRequiredService<EngineProcessRunner>()));

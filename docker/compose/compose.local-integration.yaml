@@ -58,6 +58,7 @@ services:
       - path: ../../../paperless-ngx/PaperlessAcl/.env
         required: true
     environment:
+      Acl__G5__Runtime__CatalogRoot: /app/canonical-contracts/catalog
       ASPNETCORE_ENVIRONMENT: Production
       Acl__Historical__Enabled: 'false'
       Acl__G5__Enabled: ${Acl__G5__Enabled:-false}
@@ -68,7 +69,6 @@ services:
       Kestrel__Certificates__Default__Path: /run/ocr-acl/server.crt
       Kestrel__Certificates__Default__KeyPath: /run/ocr-acl/server.key
       SSL_CERT_FILE: /run/ocr-public/ca.pem
-      Acl__G5__Runtime__CatalogRoot: /app/canonical-contracts
       Acl__G5__Runtime__ArtifactRoot: /var/ocr-artifacts
       Acl__G5__Runtime__BrokerPasswordFile: /run/ocr-acl/broker-password
       Acl__G5__Runtime__CertificateAuthorityFile: /run/ocr-public/ca.pem
@@ -226,6 +226,8 @@ services:
     image: sd6-ocr-local/migrate:local
     env_file:
       - path: ../../.env
+        required: true
+      - path: ../../ocr-env-export/.local/operator/ocr-migrate.env
         required: true
     environment:
       Database__AllowUnencryptedIsolatedDatabase: 'false'
