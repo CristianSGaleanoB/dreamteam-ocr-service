@@ -7,6 +7,36 @@ public class OcrProcessorTests
 {
     private static EventContracts Contracts() => new(Path.Combine(AppContext.BaseDirectory, "catalog"));
 
+    [Theory]
+    [InlineData("image/jpeg")]
+    [InlineData("image/x-implemented-test-format")]
+    public async Task GeneralInputUsesEngineCapabilitiesAndPreservesMediaAndOriginalBytes(string mediaType)
+    {
+        var bytes = new byte[] { 1, 2, 3 };
+        var engine = new FormatEngine(mediaType);
+        var processor = new OcrProcessor(engine, Contracts(),
+            new OcrService.Application.Configuration.EngineOptions { Profile = OcrService.Application.Configuration.OcrExecutionProfile.General });
+        await processor.ProcessAsync(bytes, mediaType, new OcrOptions());
+        Assert.NotNull(engine.Input);
+        Assert.Same(bytes, engine.Input.Content);
+        Assert.Equal(mediaType, engine.Input.MediaType);
+        var error = await Assert.ThrowsAsync<OcrProcessingException>(() => processor.ProcessAsync(bytes, "image/png", new()));
+        Assert.Equal("OCR_UNSUPPORTED_PROFILE", error.SafeCode);
+    }
+
+    private sealed class FormatEngine(string supported) : IOcrEngine
+    {
+        public OcrInput? Input;
+        public bool SupportsMediaType(string mediaType) => mediaType == supported;
+        public Task<OcrResult> ProcessAsync(byte[] input, OcrOptions options, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The typed input must reach preparation.");
+        public Task<OcrResult> ProcessAsync(OcrInput input, OcrOptions options, CancellationToken cancellationToken)
+        {
+            Input = input;
+            return Task.FromResult(new OcrResult("text", [1]));
+        }
+    }
+
     [Fact]
     public async Task G5OptionsAndCancellationReachTheEngineAndResultIsPreserved()
     {
