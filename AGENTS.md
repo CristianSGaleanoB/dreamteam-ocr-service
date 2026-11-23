@@ -61,3 +61,31 @@ environment. A successful PoC is experimental evidence within its stated boundar
 it does not prove production readiness, verified legacy behavior or ADR acceptance.
 Preserve PROPOSED, APPROVED, IMPLEMENTED, VERIFIED, NOT VERIFIED and BLOCKED,
 including bounded approvals and remaining human/security/activation gates.
+
+## OCR compatibility planning
+
+Before planning input-format expansion or restriction refactoring, read the complete shared
+[compatibility and restrictions master](../specs/migration/ocr/ocr-compatibility-and-restrictions-master.md).
+It is the primary reference for functional restrictions and future priorities. Its latest
+explicit owner amendments supersede earlier temporary limits within their stated scope.
+§§23–24 approve independent service/dependency processing of all 24 legacy extensions
+plus compatible Markdown, with additive versioned contracts; source is implemented,
+full runtime compatibility is not verified. PDF-only/PDF-JPEG and retained-local-extraction
+recommendations are historical for that remote scope; old profiles stay immutable and
+legacy-selected work retains its original handlers. §§25–26 supersede obsolete
+synthetic/General environment declarations, preserving actual TLS/trust safeguards.
+I1–I9, accepted ADRs and approved contracts remain the foundation. Distinguish frozen
+synthetic restrictions from General processing; preserve security, integrity, finite
+budgets and durable recovery. Proposed removal grants no implementation permission.
+Implement only an explicitly authorized bounded task and update the master's affected
+restriction IDs, decisions, evidence and status for each compatibility change. Runtime
+activation and real-document handling require their own applicable authorizations.
+
+Application/domain/infrastructure coordination remains C#/.NET. Referenced Python
+OCR dependencies, bounded preparation/extraction helpers and test/automation scripts
+are distinct from a parallel application or ACL; do not delete or port them merely
+because of their language. Keep locks, synthetic fixtures and qualification evidence.
+Exclude local `.venv`/`venv`, caches and confirmed build output from source/build
+contexts. Check references, uniqueness and active use before cleanup; preserve any
+uncertain candidate and never remove `.local` runtime state or document artifacts.
+Hygiene/documentation work grants no functional refactoring or restriction-removal scope.

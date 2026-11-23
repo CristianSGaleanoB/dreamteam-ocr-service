@@ -1,5 +1,24 @@
 # OCR event contract (US019)
 
+## Independent multiformat additive distribution — 2026-11-19
+
+The owner approved new G5 v5/event 6/general-document revision 2, preserving all
+previous executable schemas/profiles/vectors. The canonical Paperless catalog and
+C# source remain authoritative; `catalog/` and `runtime/` are synchronized copies,
+with updated `manifest.sha256` and loader pin. New files include typed extraction
+and input screening validators. Existing catalog/integrity/vector selection:
+866 passing cases. Prototype sections below remain historical.
+
+The separate `multiformat-requirements.txt` reuses the original engine lock and
+adds hash-pinned imap-tools/humanize for independent mail handling. This optional
+runtime has its own qualified manifest/engine digest and disabled-default feature;
+it never reuses the old engine identity for new extraction semantics. No actual
+auxiliary image/version/digest is invented. Old engine locks/manifests are unchanged.
+
+[Approved semantics and runtime-manifest requirements](../specs/independent-multiformat-processing.md).
+[Full evidence/limitations](../../specs/verification/independent-multiformat-processing.md).
+Source is implemented, actual all-format qualification is blocked. No deployment.
+
 The OCR boundary is asynchronous. Paperless communicates with its HTTP ACL; the
 ACL and OCR worker communicate through Valkey/Redis Streams with Claim Check.
 `POST /v1/ocr` and a JSON body containing Base64 document or archive bytes are

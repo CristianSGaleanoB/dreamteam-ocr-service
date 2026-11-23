@@ -1,5 +1,16 @@
 # OCR Service Spec (DRAFT)
 
+Current restriction/priority reference: read the complete
+[compatibility master](../../specs/migration/ocr/ocr-compatibility-and-restrictions-master.md),
+especially latest owner amendments. §§23–24 supersede the narrow OCR-only responsibility
+and historical PDF-only descriptions below for approved remote work: the existing .NET
+service and dedicated dependencies own extraction/conversion/preparation/OCR for 24 legacy
+extensions plus compatible Markdown. [Implementation and qualification limits](independent-multiformat-processing.md)
+remain distinct; full runtime compatibility is not verified. §§25–26 supersede obsolete
+environment-label prerequisites while retaining actual TLS/trust/resource/recovery controls.
+Historical SVC-2 evidence and immutable profiles remain valid within their original scope.
+This maintenance update authorizes no implementation, deployment or activation.
+
 Latest I5 component evidence: [G5 processing preparation](#i5-g5-processing-preparation-2026-11-05).
 
 Current owner architecture (2026-11-05): [Django → C# PaperlessAcl → .NET OCR Service](../../specs/ADRs/adr-ocr-csharp-acl-owner-directive.md),
@@ -1294,3 +1305,16 @@ Current official IAM files are `docker/compose/compose.iam.yaml` and
 See [the current Docker/template mapping and verification](docker-configuration.md);
 [the earlier structural report](repository-structure.md) remains historical.
 Runtime behavior, canonical contracts and existing acceptance gates are unchanged.
+
+## Approved independent multiformat increment — 2026-11-19
+
+The owner explicitly authorizes additive versioned profile/G5/events/results,
+existing C# ACL translation and minimal Django hooks for independent service-owned
+processing of the 24 legacy extensions plus compatible Markdown. Django canonical
+authority and original continuation, event-only results, durable delivery/recovery
+and legacy coexistence remain. No legacy parser processes remote work. Old
+contracts and saved requests remain immutable. No deployment/default activation.
+
+[Approved implementation, exact processing boundaries and partial qualification](independent-multiformat-processing.md). Source implementation does not establish full compatibility: real
+per-format artifacts, live canonical processing and runtime/security review remain
+unverified. The owner supplies the decision; Codex assisted with implementation.
