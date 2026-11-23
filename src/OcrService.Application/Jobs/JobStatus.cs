@@ -40,7 +40,9 @@ public sealed class JobStatusQuery(
         using var document = JsonDocument.Parse(record.RequestBody);
         var root = document.RootElement;
 
-        var isG5 = root.TryGetProperty("schema_id", out _);
+        var isG5 = root.TryGetProperty("schema_id", out var schema) &&
+            schema.GetString() is G5Contracts.SchemaId or G5Contracts.IntakeSchemaId or
+                G5Contracts.GeneralSchemaId or G5Contracts.DocumentSchemaId or G5Contracts.MultiformatSchemaId;
 
         Guid storedId;
         long generation;
