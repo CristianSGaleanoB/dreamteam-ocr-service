@@ -82,7 +82,7 @@ public class GeneralRecognitionTests(G5TestEnvironment environment) : IClassFixt
     }
 
     [Fact]
-    public async Task GeneralOffDoesNotMisrepresentPdfAsPdfA()
+    public async Task GeneralOffConvertsPdfAWithoutRecognition()
     {
         var options = environment.Options();
         options.Profile = OcrExecutionProfile.General;
@@ -92,15 +92,16 @@ public class GeneralRecognitionTests(G5TestEnvironment environment) : IClassFixt
             options,
             new EngineProcessRunner(options));
 
-        var error = await Assert.ThrowsAsync<OcrProcessingException>(
-            () => engine.ProcessAsync(
-                environment.Input("multiple.pdf"),
-                new OcrOptions(
-                    Mode: OcrMode.Off,
-                    OutputType: "pdfa"),
-                CancellationToken.None));
+        var result = await engine.ProcessAsync(
+            environment.Input("multiple.pdf"),
+            new OcrOptions(
+                Mode: OcrMode.Off,
+                OutputType: "pdfa"),
+            CancellationToken.None);
 
-        Assert.Equal("OCR_UNSUPPORTED_PROFILE", error.SafeCode);
+        Assert.NotNull(result.Archive);
+        Assert.True(result.Archive.AsSpan().StartsWith("%PDF-"u8));
+        Assert.Equal("", result.Text);
         environment.AssertClean();
     }
 

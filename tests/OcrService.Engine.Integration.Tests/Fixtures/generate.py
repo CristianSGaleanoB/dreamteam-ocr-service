@@ -7,6 +7,15 @@ import pikepdf
 from PIL import Image, ImageDraw, ImageFont
 
 root = Path(sys.argv[1])
+for blank in (False, True):
+    low_dpi = Image.new("RGB", (1332, 475), "white")
+    if not blank:
+        ImageDraw.Draw(low_dpi).multiline_text(
+            (60, 80), "SD6 OCR COMPATIBILITY\nInvoice 12345",
+            fill="black", font=ImageFont.load_default(size=64), spacing=40,
+        )
+    low_dpi.save(root / ("one-dpi-blank.jpg" if blank else "one-dpi-recognition.jpg"),
+        format="JPEG", dpi=(1, 1), quality=95)
 image = Image.new("RGB", (2480, 3508), "white")
 ImageDraw.Draw(image).multiline_text(
     (180, 300),
