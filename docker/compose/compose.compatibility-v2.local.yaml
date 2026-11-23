@@ -1,0 +1,11 @@
+services:
+  ocr-service:
+    environment:
+      Engine__ManifestPath: /app/contracts/engine-manifest-image.compatibility-v2.json
+      Engine__ManifestSha256: a0b13e10c31b2a0fc161e00c244786e76a6ef682e41750347a41f317cb1ee83e
+    volumes:
+      - ../manifests/engine-manifest-image.compatibility-v2.json:/app/contracts/engine-manifest-image.compatibility-v2.json:ro
+
+  acl:
+    environment:
+      Acl__G5__Runtime__EngineDigest: a0b13e10c31b2a0fc161e00c244786e76a6ef682e41750347a41f317cb1ee83e
