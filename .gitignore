@@ -494,3 +494,16 @@ plan.md
 status.md
 .localci-results/
 .local/
+
+# Local Python environments and generated caches
+.venv/
+venv/
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Temporary backups and rejected patch/editor leftovers
+*.bak
+*.orig
+*.rej
