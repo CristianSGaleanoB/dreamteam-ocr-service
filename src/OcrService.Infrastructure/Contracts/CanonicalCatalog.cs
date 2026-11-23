@@ -18,7 +18,7 @@ public static partial class CanonicalCatalog
 {
     /// <summary>SHA-256 of <c>contracts/manifest.sha256</c>. Change it only when re-vendoring
     /// from the canonical source (see <c>contracts/README.md</c>).</summary>
-    public const string PinnedManifestSha256 = "54f160df9dfee96eb291eff709f8ba5145d9129e66d356ed4043c3a54112c10f";
+    public const string PinnedManifestSha256 = "c3895148dec53833a667e775e2c50708149539f38086c587182ca9bce0fa8a67";
 
     private const string ManifestName = "manifest.sha256";
     private const string CatalogScope = "catalog";
