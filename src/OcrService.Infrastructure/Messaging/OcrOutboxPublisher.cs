@@ -41,6 +41,8 @@ public sealed class OcrOutboxPublisher(IEventStreams streams, IOutbox outbox, Ev
             if (!accepted) return new(published, PublicationDisposition.Pending);
             if (!await outbox.ConfirmPublishedAsync(entry.EventId, cancellationToken))
                 return new(published, PublicationDisposition.Rejected);
+            logger.LogInformation("OCR outcome publication confirmed for {RequestId} generation {Generation} event {EventId}",
+                entry.Job.RequestId, entry.Job.Generation, entry.EventId);
             published++;
         }
         return new(published, PublicationDisposition.Published);
@@ -56,15 +58,18 @@ public sealed class OcrOutboxPublisher(IEventStreams streams, IOutbox outbox, Ev
                 try { result = await PublishBatchAsync(stoppingToken); }
                 catch (OcrStorageException error)
                 {
-                    logger.LogWarning("OCR outbox publisher paused after {StorageFailureKind}", error.Kind);
-                    return;
+                    logger.LogWarning("OCR outbox retained after {StorageFailureKind}", error.Kind);
+                    if (error.Kind == StorageFailureKind.Rejected) return;
+                    await Task.Delay(options.PublicationBackoffMilliseconds, stoppingToken);
+                    continue;
                 }
-                if (result.Disposition != PublicationDisposition.Published)
+                if (result.Disposition == PublicationDisposition.Rejected)
                 {
                     logger.LogWarning("OCR outbox publisher paused with {PublicationDisposition}; explicit recovery required", result.Disposition);
                     return;
                 }
-                await Task.Delay(options.PollIntervalMilliseconds, stoppingToken);
+                await Task.Delay(result.Disposition == PublicationDisposition.Pending
+                    ? options.PublicationBackoffMilliseconds : options.PollIntervalMilliseconds, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }

@@ -95,6 +95,50 @@ public sealed partial class CanonicalCatalogTests
     }
 
     [Fact]
+    public async Task G5_background_publisher_resumes_after_exhausted_uncertain_publications_without_restart()
+    {
+        var pair = G5DeliveryPair();
+        var streams = new G5DeliveryStreams();
+        for (var i = 0; i < 3; i++) streams.Failures.Enqueue(TransportFailureKind.Unknown);
+        var outbox = new G5DeliveryOutbox(pair.Job, pair.Events);
+        using var publisher = new OcrOutboxPublisher(streams, outbox, pair.Synthetic, G5DeliveryPolicy(),
+            NullLogger<OcrOutboxPublisher>.Instance, pair.Events);
+        await publisher.StartAsync(CancellationToken.None);
+        try
+        {
+            var completed = await Task.WhenAny(outbox.Published.Task, publisher.ExecuteTask!, Task.Delay(TimeSpan.FromSeconds(3)));
+            Assert.Same(outbox.Published.Task, completed);
+            Assert.True(outbox.Confirmed);
+            Assert.Equal(4, streams.Bodies.Count);
+            Assert.All(streams.Bodies, body => Assert.Equal(pair.Job.OutcomeBody, body));
+        }
+        finally { await publisher.StopAsync(CancellationToken.None); }
+    }
+
+    [Theory]
+    [InlineData(StorageFailureKind.Unavailable)]
+    [InlineData(StorageFailureKind.RetryableTransaction)]
+    [InlineData(StorageFailureKind.OutcomeUnknown)]
+    public async Task G5_background_publisher_resumes_after_transient_database_failure_without_restart(StorageFailureKind failure)
+    {
+        var pair = G5DeliveryPair();
+        var streams = new G5DeliveryStreams();
+        var outbox = new G5DeliveryOutbox(pair.Job, pair.Events);
+        outbox.ReadFailures.Enqueue(failure);
+        using var publisher = new OcrOutboxPublisher(streams, outbox, pair.Synthetic, G5DeliveryPolicy(),
+            NullLogger<OcrOutboxPublisher>.Instance, pair.Events);
+        await publisher.StartAsync(CancellationToken.None);
+        try
+        {
+            var completed = await Task.WhenAny(outbox.Published.Task, publisher.ExecuteTask!, Task.Delay(TimeSpan.FromSeconds(3)));
+            Assert.Same(outbox.Published.Task, completed);
+            Assert.Equal(pair.Job.OutcomeBody, Assert.Single(streams.Bodies));
+            Assert.True(outbox.Confirmed);
+        }
+        finally { await publisher.StopAsync(CancellationToken.None); }
+    }
+
+    [Fact]
     public async Task G5_outbox_lost_database_confirmation_republishes_original_after_reconstruction()
     {
         var pair = G5DeliveryPair();
@@ -168,10 +212,15 @@ public sealed partial class CanonicalCatalogTests
         public bool LoseConfirmation;
         public bool WrongJob;
         public bool WrongEvent;
+        public TaskCompletionSource Published { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Queue<StorageFailureKind> ReadFailures { get; } = new();
         public List<string> Calls { get; init; } = [];
-        public Task<IReadOnlyList<PendingOutcome>> ReadPendingAsync(int limit, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<PendingOutcome>>(Confirmed ? [] : [new(WrongJob ? new(Guid.NewGuid(), 1) : job.Key,
+        public Task<IReadOnlyList<PendingOutcome>> ReadPendingAsync(int limit, CancellationToken cancellationToken = default)
+        {
+            if (ReadFailures.TryDequeue(out var failure)) throw new OcrStorageException(failure);
+            return Task.FromResult<IReadOnlyList<PendingOutcome>>(Confirmed ? [] : [new(WrongJob ? new(Guid.NewGuid(), 1) : job.Key,
                 WrongEvent ? Guid.NewGuid() : events.ReadOutcome(job.OutcomeBody!).EventId, job.OutcomeBody!)]);
+        }
         public Task<bool> ConfirmPublishedAsync(Guid eventId, CancellationToken cancellationToken = default)
         {
             Calls.Add("confirm");
@@ -181,6 +230,7 @@ public sealed partial class CanonicalCatalogTests
                 throw new OcrStorageException(StorageFailureKind.OutcomeUnknown);
             }
             Confirmed = true;
+            Published.TrySetResult();
             return Task.FromResult(true);
         }
     }
