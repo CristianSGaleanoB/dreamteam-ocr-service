@@ -45,6 +45,22 @@ public sealed class G5JobExecutionTests
     private static string Digest(ReadOnlySpan<byte> content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
     [Fact]
+    public async Task DocumentJpegDuplicateReusesCommittedOutcomeWithoutRepeatingProcessing()
+    {
+        using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog/vectors/g5.v4.json")));
+        var request = JsonNode.Parse(vector.RootElement.GetProperty("request").GetRawText())!;
+        request["request_id"] = jobs.OriginalLease.Job.RequestId.ToString();
+        artifacts.Input = Convert.FromBase64String(vector.RootElement.GetProperty("input_content_base64").GetString()!);
+        jobs.Snapshot = jobs.Snapshot! with { RequestBody = contracts.Read(request.ToJsonString()) };
+        Assert.Equal(CompletionDisposition.Completed, await Run());
+        var committed = jobs.Outcome;
+        Assert.True(calls.IndexOf("release:producer") > calls.IndexOf("commit"));
+        Assert.Equal(CompletionDisposition.Duplicate, await Run());
+        Assert.Equal(committed, jobs.Outcome);
+        Assert.Equal(1, engine.Executions);
+    }
+
+    [Fact]
     public async Task GeneralTextOnlyOutcomeCommitsBeforeHoldReleaseAndReplaysWithoutAnotherExecution()
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog/vectors/g5.v3.json")));
@@ -308,6 +324,31 @@ public sealed class G5JobExecutionTests
         Assert.Equal(2, artifacts.Releases.Count);
         Assert.Equal(CompletionDisposition.Duplicate, await Run());
         Assert.Equal(0, engine.Executions);
+    }
+
+    [Theory]
+    [InlineData(15, "OcrFailed")]
+    [InlineData(120, "OcrCompleted")]
+    public async Task Sixteen_second_pdf_work_respects_saved_budget_and_reuses_durable_outcome(int seconds, string eventType)
+    {
+        var request = JsonNode.Parse(jobs.Snapshot!.RequestBody)!;
+        request["payload"]!["deadline_seconds"] = seconds;
+        jobs.Snapshot = jobs.Snapshot with { RequestBody = contracts.Read(request.ToJsonString()) };
+        executionDeadline = DateTimeOffset.UtcNow.AddSeconds(seconds);
+        engine.Wait = true;
+        var finish = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(16));
+            engine.Finish.TrySetResult();
+        });
+        Assert.Equal(CompletionDisposition.Completed, await Run().WaitAsync(TimeSpan.FromSeconds(40)));
+        await finish;
+        using var outcome = JsonDocument.Parse(jobs.Outcome!);
+        Assert.Equal(eventType, outcome.RootElement.GetProperty("event_type").GetString());
+        if (seconds == 15) AssertDeadlineFailure();
+        Assert.Equal(CompletionDisposition.Duplicate, await Run());
+        Assert.Equal(1, engine.Executions);
+        Assert.True(calls.IndexOf("release:producer") > calls.IndexOf("commit"));
     }
 
     [Fact]

@@ -41,15 +41,15 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
-            var general = request.GetProperty("schema_id").GetString() == G5Contracts.GeneralSchemaId;
+            var schema = request.GetProperty("schema_id").GetString()!;
+            var general = G5Contracts.IsGeneralSchema(schema);
             if (engineOptions is not null && general != (engineOptions.Profile == OcrExecutionProfile.General))
                 throw new OcrProcessingException("unsupported_profile", "OCR_UNSUPPORTED_PROFILE", false);
             var inputArtifact = request.GetProperty("payload").GetProperty("input");
             if (general && engineOptions is not null &&
                 inputArtifact.GetProperty("byte_length").GetInt64() > engineOptions.MaximumInputBytes)
                 throw new OcrProcessingException("invalid_input", "OCR_INVALID_INPUT", false);
-            var input = await artifacts.ReadInputAsync(requestId, inputArtifact, processingHolderId, deadline.Token);
-            var schema = general ? G5Contracts.GeneralSchemaId : G5Contracts.SchemaId;
+            var input = await artifacts.ReadInputAsync(requestId, inputArtifact, processingHolderId, schema, deadline.Token);
             contracts.VerifyArtifact(inputArtifact, input, schema);
             var snapshot = request.GetProperty("snapshot");
             var options = snapshot.GetProperty("effective_options");
@@ -66,8 +66,19 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
                     Language: string.Join('+', options.GetProperty("languages").EnumerateArray().Select(language => language.GetString()!)),
                     OutputType: options.GetProperty("output_type").GetString()!,
                     RotateThreshold: options.GetProperty("rotate_threshold").GetDouble(),
-                    ColorConversionStrategy: options.GetProperty("color_conversion_strategy").GetString()!), deadline.Token);
+                    ColorConversionStrategy: options.GetProperty("color_conversion_strategy").GetString()!,
+                    Document: schema == G5Contracts.MultiformatSchemaId ? new(
+                        snapshot.GetProperty("document_options").GetProperty("file_name").GetString()!,
+                        snapshot.GetProperty("document_options").GetProperty("time_zone").GetString()!,
+                        snapshot.GetProperty("document_options").GetProperty("mail_layout").GetInt32(),
+                        snapshot.GetProperty("document_options").GetProperty("archive_policy").GetString()!,
+                        request.GetProperty("correlation_id").GetString()) : null), deadline.Token);
             deadline.Token.ThrowIfCancellationRequested();
+            if (schema == G5Contracts.MultiformatSchemaId)
+            {
+                if (result.Extraction is null) throw new OcrProcessingException("processing_failed", "OCR_INVALID_OUTPUT", false);
+                archiveIntent = DocumentExtraction.RequiresArchive(snapshot, result.Extraction);
+            }
             if (result.Text is null || result.Text.Contains('\0') ||
                 archiveIntent && (result.Archive is null || result.Archive.Length == 0) || result.Archive is { Length: 0 })
                 throw new OcrProcessingException("processing_failed", "OCR_INVALID_OUTPUT", false);
@@ -92,6 +103,13 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
                 text = new { representation = "artifact", artifact = text },
                 archive = archivePayload
             })!;
+            if (schema == G5Contracts.MultiformatSchemaId)
+            {
+                if (result.Extraction is null) throw new OcrProcessingException("processing_failed", "OCR_INVALID_OUTPUT", false);
+                payload["extraction"] = JsonSerializer.SerializeToNode(result.Extraction);
+                payload["processor_kind"] = result.Extraction.Method == "text_extraction" ? "extraction" :
+                    result.Extraction.Method == "conversion" ? "conversion" : "ocr";
+            }
         }
         catch (OcrProcessingException error)
         {

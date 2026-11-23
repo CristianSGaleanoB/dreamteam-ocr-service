@@ -16,7 +16,7 @@ namespace OcrService.Infrastructure.Messaging;
 public sealed class G5RequestWorker(IEventStreams streams, IJobStore jobs, IOutbox outbox,
     G5JobEventContracts contracts, G5JobExecution execution, EventVerifier trust,
     BrokerOptions broker, DeliveryOptions options, ILogger<G5RequestWorker> logger,
-    G5AdmissionOptions? admissionOptions = null) : BackgroundService
+    G5AdmissionOptions? admissionOptions = null, EngineOptions? engineOptions = null) : BackgroundService
 {
     public async Task<int> RunOnceAsync(CancellationToken ct = default)
     {
@@ -36,8 +36,9 @@ public sealed class G5RequestWorker(IEventStreams streams, IJobStore jobs, IOutb
             header = trust.Verify(message.Body, message.Trust, DateTimeOffset.UtcNow, TrustParties.Acl);
             request = contracts.ReadRequest(message.Body);
             using var parsed = JsonDocument.Parse(message.Body);
-            if (parsed.RootElement.GetProperty("schema_id").GetString() == G5Contracts.GeneralSchemaId && !broker.IsolatedGeneral)
-                throw new ContractException("GENERAL_ISOLATION_REQUIRED");
+            if (G5Contracts.IsGeneralSchema(parsed.RootElement.GetProperty("schema_id").GetString()) !=
+                (engineOptions?.Profile == OcrExecutionProfile.General))
+                throw new ContractException("UNSUPPORTED_PROFILE");
             var purpose = parsed.RootElement.GetProperty("purpose").GetString();
             if (parsed.RootElement.GetProperty("operation").GetString() == "ingest" && admissionOptions?.IntakeEnabled != true)
                 throw new ContractException("UNSUPPORTED_PROFILE");
@@ -61,7 +62,7 @@ public sealed class G5RequestWorker(IEventStreams streams, IJobStore jobs, IOutb
             await streams.AcknowledgeAsync(message.Id, ct);
             return DeliveryDisposition.Duplicate;
         }
-        if (message.DeliveryCount > options.MaximumDeliveryCount)
+        if (engineOptions?.Profile != OcrExecutionProfile.General && message.DeliveryCount > options.MaximumDeliveryCount)
             return await Quarantine(message, request.EventId.ToString(), "DELIVERY_EXHAUSTED", ct);
         var lease = await jobs.TryAcquireAsync(request.Job, broker.ConsumerName, ct);
         if (lease is null) return DeliveryDisposition.Pending;

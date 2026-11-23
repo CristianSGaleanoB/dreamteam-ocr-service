@@ -26,7 +26,7 @@ builder.Services.AddOptions<EngineOptions>()
     })
     .Validate(options =>
     {
-        if (!OcrMyPdfEngine.ValidateConfiguration(options)) return false;
+        if (!OcrMyPdfEngine.ValidateConfiguration(options) || !MultiformatEngine.ValidateConfiguration(options)) return false;
         try { CanonicalCatalog.Verify(options.ContractsRoot); return true; }
         catch (InvalidDataException) { return false; }
     }, "Engine configuration, runtime files or pinned manifests are invalid.")
@@ -39,13 +39,34 @@ builder.Services.AddSingleton<EventContracts>(provider =>
 
         return new G5Contracts(
             CanonicalCatalog.Verify(options.ContractsRoot),
-            options.ManifestSha256);
+            options.ManifestSha256,
+            options.MultiformatEnabled ? options.MultiformatManifestSha256 : null);
     });
 
     builder.Services.TryAddSingleton<G5JobEventContracts>();
 builder.Services.AddSingleton(provider => new EngineProcessRunner(provider.GetRequiredService<IOptions<EngineOptions>>().Value));
-builder.Services.AddSingleton<IOcrEngine>(provider => new OcrMyPdfEngine(
-    provider.GetRequiredService<IOptions<EngineOptions>>().Value, provider.GetRequiredService<EngineProcessRunner>()));
+builder.Services.AddSingleton<IOcrEngine>(provider =>
+{
+    var options = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
+    var engine = new OcrMyPdfEngine(options, provider.GetRequiredService<EngineProcessRunner>());
+    if (!options.MultiformatEnabled) return engine;
+    return new MultiformatEngine(engine, options, new DocumentDependencies(
+        provider.GetRequiredService<IHttpClientFactory>().CreateClient("ocr-tika"),
+        provider.GetRequiredService<IHttpClientFactory>().CreateClient("ocr-gotenberg")));
+});
+foreach (var auxiliary in new[] { "tika", "gotenberg" })
+{
+    builder.Services.AddHttpClient("ocr-" + auxiliary, (provider, client) =>
+    {
+        var options = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
+        var endpoint = auxiliary == "tika" ? options.TikaEndpoint : options.GotenbergEndpoint;
+        if (options.MultiformatEnabled) client.BaseAddress = new Uri(endpoint.TrimEnd('/') + "/");
+        client.Timeout = Timeout.InfiniteTimeSpan;
+    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false, UseCookies = false, UseProxy = false
+    });
+}
 builder.Services.AddSingleton<IOcrProcessor>(provider => new OcrProcessor(
     provider.GetRequiredService<IOcrEngine>(),
     provider.GetRequiredService<EventContracts>(),
