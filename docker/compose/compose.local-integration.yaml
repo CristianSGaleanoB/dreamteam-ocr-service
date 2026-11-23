@@ -16,8 +16,6 @@ services:
       Artifacts__Enabled: ${Artifacts__Enabled:-false}
       Trust__Enabled: ${Trust__Enabled:-false}
       Diagnostics__Enabled: ${Diagnostics__Enabled:-false}
-      Database__IsolatedSynthetic: ${Database__IsolatedSynthetic:-false}
-      Broker__IsolatedSynthetic: ${Broker__IsolatedSynthetic:-false}
       Authentication__AllowInsecureIsolatedAuthority: 'false'
       Database__AllowUnencryptedIsolatedDatabase: 'false'
       Artifacts__Root: /var/ocr-artifacts

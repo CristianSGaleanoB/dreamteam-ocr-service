@@ -47,6 +47,29 @@ USER 1654:1654
 
 ENTRYPOINT ["dotnet", "OcrService.Database.Migrate.dll"]
 
+FROM engine AS multiformat-engine
+USER root
+COPY contracts/multiformat-requirements.txt /opt/multiformat-requirements.txt
+RUN uv pip install --python /opt/ocr/bin/python --require-hashes --only-binary=:all: --no-deps -r /opt/multiformat-requirements.txt
+USER 1654:1654
+
+FROM multiformat-engine AS multiformat
+ENV ASPNETCORE_HTTP_PORTS=8080
+COPY --from=build /app/publish .
+COPY contracts/ contracts/
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "OcrService.Api.dll"]
+
+# Local deployment packaging only. Preserve the standalone multiformat and default targets.
+FROM multiformat AS multiformat-local
+COPY --chown=1654:1654 docker/multiformat/build_manifest.py docker/multiformat/gateway.py docker/multiformat/auxiliaries.json /app/deployment/
+COPY --chown=1654:1654 docker/manifests/engine-manifest-image.compatibility-v4.json /app/deployment/engine-manifest-image.compatibility-v4.json
+RUN /opt/ocr/bin/python -I -B /app/deployment/build_manifest.py
+
+FROM scratch AS multiformat-manifests
+COPY --from=multiformat-local /app/deployment/multiformat-manifest.json /multiformat-manifest.json
+COPY --from=multiformat-local /app/deployment/deployment-pins.env /deployment-pins.env
+
 FROM engine AS final
 ENV ASPNETCORE_HTTP_PORTS=8080
 COPY --from=build /app/publish .

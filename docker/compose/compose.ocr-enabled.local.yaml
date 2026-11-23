@@ -7,10 +7,6 @@ services:
       Broker__Enabled: "true"
       Trust__Enabled: "true"
       Artifacts__Enabled: "true"
-      Broker__IsolatedGeneral: "true"
-      Database__IsolatedGeneral: "true"
-      Broker__IsolatedSynthetic: "false"
-      Database__IsolatedSynthetic: "false"
       Database__AllowUnencryptedIsolatedDatabase: "false"
       Engine__Profile: General
 
@@ -18,13 +14,13 @@ services:
     environment:
       Acl__G5__Enabled: "true"
       Acl__G5__Intake__Enabled: "true"
+      Acl__G5__Reprocess__Enabled: "true"
 
   django:
     environment:
       OCR_SERVICE_MICROSERVICE: "true"
       PAPERLESS_OCR_G1_ENABLED: "true"
       PAPERLESS_OCR_G5_CONNECTOR_ENABLED: "true"
-      PAPERLESS_OCR_I8_INTAKE_ENABLED: "true"
     volumes:
       - type: bind
         source: ../../contracts/catalog
