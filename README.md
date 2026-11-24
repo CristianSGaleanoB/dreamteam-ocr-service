@@ -3,7 +3,7 @@
 OCR microservice of the Dream Team project, built with ASP.NET Core (.NET 10).
 
 > Current development: independent .NET 10 OCR worker, durable PostgreSQL/outbox, TLS Valkey, Keycloak and service-owned multiformat conversion. The US-016 skeleton sections below are historical scope, not current runtime limitations.
-> New onboarding is IMPLEMENTED and statically VERIFIED; clean builds/startup/E2E and Critical review remain NOT VERIFIED.
+> New onboarding is IMPLEMENTED; independent startup/readiness and non-root G3 key staging were runtime VERIFIED on 2026-11-24. Clean builds, OCR E2E and Critical review remain NOT VERIFIED.
 
 Current bounded implementation and review state: [status.md](status.md). Repository layout,
 move mapping and verification: [repository structure](specs/repository-structure.md).
@@ -155,6 +155,12 @@ against retained databases. Repeated setup verifies existing inputs without chan
 incomplete or modified inputs and unsafe permissions cause a refusal and are preserved
 for inspection. State-path labels prevent adoption of another checkout's resources.
 
+The development overlay copies the ACL-readable worker signing input into a private
+tmpfs as UID/GID 1654 before starting .NET. Its runtime key is owner-only (`0600`)
+inside a `0700` directory; G3 still rejects group-mode permissions. The source mounts
+remain read-only and generated credentials are not changed. The copy disappears when
+the container stops. See [startup verification](specs/dev-onboarding-verification.md).
+
 `config` resolves the three official files in order: `compose.iam.yaml`,
 `compose.ocr-runtime.yaml`, `compose.ocr-dev.yaml`, under `docker/compose/`.
 The runtime/converter/IAM definitions are shared with the current deployment, rather
@@ -242,6 +248,12 @@ private inputs. **They are not this fresh-install procedure.** The old workspace
   for generated, defaulted and manual-deployment-only settings; it contains no secrets.
 - Authentication/TLS failures: check machine clocks, one-year certificate/trust validity,
   matching generated state and persisted volumes. Renewal/rotation is a separate reviewed action.
+- `Invalid G3 trust configuration`: retain all credentials and digest verification.
+  The host signing input's named-user ACL has a `0640` mode mask; it is a transport
+  input, not the owner-only runtime key. Ensure the independent development overlay's
+  tmpfs/entrypoint is applied. A Compose-only update needs targeted OCR recreation,
+  not credential regeneration. The optional Paperless ACL needs separate qualification
+  of the same permission boundary; its runtime startup is not established here.
 - OCR has no queued work: standalone startup has no document producer. Readiness is not
   an OCR test. Integrated qualification must upload synthetic documents, correlate G5/I8
   request/job/outbox/receipt/application evidence and verify canonical output/duplicates.
@@ -251,9 +263,21 @@ with `python3 -B tools/testing/test_dev_onboarding.py` when the sibling source i
 the integration case is skipped when it is absent. They use temporary source fixtures,
 synthetic pins and fresh credentials, never build/run a stack, and require real host UID
 mapping for POSIX ACL checks. See [verification evidence](specs/dev-onboarding-verification.md).
-Security provisioning remains a **Critical-review draft**. Clean image builds, actual
-UID/key access inside containers, startup/migrations and synthetic remote OCR E2E are
-**NOT VERIFIED** until performed on a separately authorized host with sufficient resources.
+An opt-in container regression uses the real .NET G3 implementation and fresh generated
+test inputs. With the host .NET SDK available, publish the existing probe and run:
+
+```bash
+dotnet publish tools/testing/OcrService.Trust.Probe -c Release -o /tmp/ocr-trust-probe -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false -p:NuGetAudit=false
+SD6_OCR_TRUST_PROBE=/tmp/ocr-trust-probe python3 -B tools/testing/test_dev_onboarding.py
+```
+
+This uses the existing `sd6-ocr-dev/ocr-service:local` image (override with
+`SD6_OCR_TRUST_IMAGE`), disposable offline containers and temporary test credentials.
+It does not start a stack or replace existing state. Independent UID/key access,
+startup and readiness are now **runtime VERIFIED** within the recorded checkout/image
+boundary. Security provisioning remains a **Critical-review draft**. Clean image builds,
+migration replay, optional integrated startup and synthetic remote OCR E2E remain
+**NOT VERIFIED by this repair**. Prior successful onboarding stages were user-reported.
 
 ## Optional native .NET development
 

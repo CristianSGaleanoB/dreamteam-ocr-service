@@ -1,7 +1,10 @@
-"""Black-box onboarding checks. No builds, daemon mutations or application execution.
+"""Black-box onboarding checks; optional disposable G3 container qualification.
 
 Run on a Linux host whose UID map includes 999, 1000 and 1654 (POSIX ACL tests).
 Synthetic manifest pins below exercise configuration only, never claim image qualification.
+Set SD6_OCR_TRUST_PROBE to a published OcrService.Trust.Probe directory to run the
+offline container case against SD6_OCR_TRUST_IMAGE (default: development image).
+That case creates disposable containers only, with fresh test credentials.
 """
 import hashlib
 import errno
@@ -222,6 +225,66 @@ class OnboardingTests(unittest.TestCase):
         host = Path(mount["source"])/target.relative_to(Path(mount["target"]))
         self.assertTrue(host.exists(), "A runtime bind input was not provisioned")
         return host
+
+    @unittest.skipUnless(os.environ.get("SD6_OCR_TRUST_PROBE"), "Opt-in real .NET/container G3 qualification")
+    def test_generated_trust_with_real_dotnet_as_runtime_uid(self):
+        model = self.resolved_model("ocr-service")
+        service = model["services"]["ocr-service"]
+        state = self.states["ocr-service"]
+        before = self.hashes(state)
+        args = ["docker", "run", "--rm", "--network", "none", "--read-only",
+                "--user", "1654:1654", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,mode=1777"]
+        for mount in service["volumes"]:
+            if mount["target"] in ["/run/ocr-public", "/run/ocr-worker"]:
+                self.assertTrue(mount["read_only"])
+                args += ["--mount", f'type=bind,src={mount["source"]},dst={mount["target"]},readonly']
+        for mount in service.get("tmpfs", []):
+            args += ["--tmpfs", mount]
+        args += ["--mount", "type=bind,src="+str(Path(os.environ["SD6_OCR_TRUST_PROBE"]).resolve())+",dst=/probe,readonly"]
+        direct_args = args.copy()
+        entrypoint = service.get("entrypoint")
+        if entrypoint:
+            # `compose config` retains escaped dollars for round-tripping YAML;
+            # emulate Compose's container creation when calling docker directly.
+            entrypoint = [argument.replace("$$", "$") for argument in entrypoint]
+            args += ["--entrypoint", entrypoint[0]]
+            command = entrypoint[1:] + ["dotnet", "/probe/OcrService.Trust.Probe.dll"]
+        else:
+            args += ["--entrypoint", "dotnet"]
+            command = ["/probe/OcrService.Trust.Probe.dll"]
+        image = os.environ.get("SD6_OCR_TRUST_IMAGE", "sd6-ocr-dev/ocr-service:local")
+
+        def probe(overrides=None, stage=True):
+            env = {key: value for key, value in service["environment"].items() if key.startswith("Trust__")}
+            env.update(overrides or {})
+            invocation = args.copy() if stage else direct_args+["--entrypoint", "dotnet"]
+            for key, value in env.items():
+                invocation += ["--env", key+"="+str(value)]
+            target = command if stage else ["/probe/OcrService.Trust.Probe.dll"]
+            return subprocess.run(invocation+[image]+target, capture_output=True, text=True)
+
+        result = probe()
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn("PASS: G3", result.stdout)
+        # The ACL-readable transport key must still be rejected by G3 directly.
+        # Only the private owner-only copy satisfies the existing contract.
+        result = probe(stage=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("TRUST_SIGNING_KEY", result.stdout)
+        for overrides, code in [
+            ({"Trust__RegistrySha256": "0"*64}, "TRUST_REGISTRY_DIGEST"),
+            ({"Trust__Environment": "wrong-environment"}, "TRUST_ENVIRONMENT"),
+            ({"Trust__KeyId": "unknown-key"}, "TRUST_KEY_UNKNOWN"),
+            ({"Trust__RegistryPath": "relative.json"}, "TRUST_OPTIONS"),
+        ]:
+            with self.subTest(expected=code):
+                result = probe(overrides)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(code, result.stdout)
+        self.assertEqual(before, self.hashes(state), "Container qualification changed generated inputs")
+        self.assertEqual(self.invoke("ocr-service", "setup").returncode, 0)
+        self.assertEqual(before, self.hashes(state), "Repeated setup replaced generated credentials")
 
     def test_generated_ocr_files_and_mounts_need_no_historical_directory(self):
         model = self.resolved_model("ocr-service")

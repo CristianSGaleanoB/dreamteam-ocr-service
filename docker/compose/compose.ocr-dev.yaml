@@ -9,6 +9,24 @@ services:
     extends: {file: compose.multiformat.local.yaml, service: ocr-service}
     image: sd6-ocr-dev/ocr-service:local
     ports: !override []
+    # The host's named-user ACL is a transport grant: its POSIX mode mask is
+    # 0640, which G3 correctly rejects as a signing-key mode. Stage the same
+    # bytes as the non-root owner on private, ephemeral storage; retain the
+    # read-only inputs and the application's strict owner-only validation.
+    user: '1654:1654'
+    tmpfs:
+      - /run/ocr-signing:rw,noexec,nosuid,nodev,uid=1654,gid=1654,mode=0700,size=64k
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        key_dir=$$(mktemp -d /run/ocr-signing/key.XXXXXXXXXX)
+        cat /run/ocr-worker/event-signing.pem > "$$key_dir/event-signing.pem"
+        export Trust__SigningKeyPath="$$key_dir/event-signing.pem"
+        exec "$$@"
+      - --
+    command: [dotnet, OcrService.Api.dll]
     environment:
       G5__Enabled: 'true'
       G5__AuthoritativeEnabled: 'true'
