@@ -95,6 +95,20 @@ public sealed class FileSystemArtifactStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task DocumentJpegArtifactUsesItsSavedSchemaAndRetainsHoldAndDigestChecks()
+    {
+        using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(FindServiceRoot(), "contracts/catalog/vectors/g5.v4.json")));
+        var bytes = Convert.FromBase64String(vector.RootElement.GetProperty("input_content_base64").GetString()!);
+        var input = With(StageInput(bytes), "media_type", "image/jpeg");
+        await store.AcquireHoldAsync(request, "svc-job", ArtifactHoldRole.ServiceProcessing, ct);
+        Assert.Equal(bytes, await store.ReadInputAsync(request, input, "svc-job", G5Contracts.DocumentSchemaId, ct));
+        var corrupt = With(input, "digest", new string('0', 64));
+        Assert.Equal("ARTIFACT_INTEGRITY", await Code(() => store.ReadInputAsync(request, corrupt, "svc-job", G5Contracts.DocumentSchemaId, ct)));
+        await store.ReleaseHoldAsync(request, "svc-job", ct);
+        Assert.Equal("HOLD_REQUIRED", await Code(() => store.ReadInputAsync(request, input, "svc-job", G5Contracts.DocumentSchemaId, ct)));
+    }
+
+    [Fact]
     public async Task Reads_staged_input_only_under_a_live_processing_hold()
     {
         var input = StageInput(Pdf);

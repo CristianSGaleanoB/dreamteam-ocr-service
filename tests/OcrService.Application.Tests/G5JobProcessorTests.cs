@@ -51,6 +51,31 @@ public sealed class G5JobProcessorTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DocumentJpegPreservesInputIdentityThroughExistingOutcomeArtifacts(bool archive)
+    {
+        using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog/vectors/g5.v4.json")));
+        request.Clear();
+        foreach (var property in vector.RootElement.GetProperty("request").EnumerateObject())
+            request[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+        artifacts.Input = Convert.FromBase64String(vector.RootElement.GetProperty("input_content_base64").GetString()!);
+        var original = artifacts.Input.ToArray();
+        request["snapshot"]!["required_outputs"]!["archive_intent"] = archive;
+        SnapshotChanged();
+        var raw = await Run();
+        Assert.Equal("image/jpeg", engine.MimeType);
+        Assert.Equal(original, artifacts.Input);
+        Assert.Same(artifacts.Input, engine.Input);
+        using var outcome = JsonDocument.Parse(raw);
+        Assert.Equal(archive, outcome.RootElement.GetProperty("payload").GetProperty("archive").GetProperty("present").GetBoolean());
+        Assert.Equal("new", contracts.ValidateOutcome(request.ToJsonString(), raw, 1, Digest(original)));
+        Assert.Equal("duplicate", contracts.ValidateOutcome(request.ToJsonString(), raw, 1, Digest(original), raw));
+    }
+
+    private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    [Theory]
     [InlineData("auto", OcrMode.Auto)]
     [InlineData("redo", OcrMode.Redo)]
     [InlineData("force", OcrMode.Force)]

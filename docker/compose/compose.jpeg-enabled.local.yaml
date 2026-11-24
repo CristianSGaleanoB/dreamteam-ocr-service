@@ -1,0 +1,16 @@
+services:
+  ocr-service:
+    environment:
+      Engine__ImagePreparationEnabled: "true"
+      Engine__PreparationExecutable: /opt/ocr/bin/python
+      Engine__PreparationScript: /app/Engines/prepare_image.py
+      Engine__MaximumDecodedPixels: "25000000"
+      Engine__MaximumPages: "1000"
+      Engine__ManifestPath: /app/contracts/engine-manifest-image.json
+      Engine__ManifestSha256: 37b2ff9d64f27524def9184d1fe44675fa5ab19c953a01c4a4ee2a60b56e889a
+    volumes:
+      - ../manifests/engine-manifest-image.json:/app/contracts/engine-manifest-image.json:ro
+
+  acl:
+    environment:
+      Acl__G5__Runtime__EngineDigest: 37b2ff9d64f27524def9184d1fe44675fa5ab19c953a01c4a4ee2a60b56e889a

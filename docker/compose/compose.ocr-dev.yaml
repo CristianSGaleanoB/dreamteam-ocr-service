@@ -1,0 +1,74 @@
+# Independent OCR worker, IAM and converters. No Paperless paths or services.
+# Load after compose.iam.yaml and compose.ocr-runtime.yaml.
+x-dev-labels: &dev-labels
+  com.sd6.state: ${SD6_DEV_STATE:?Run setup.sh}
+  com.sd6.use: development-only
+services:
+  ocr-service:
+    labels: *dev-labels
+    extends: {file: compose.multiformat.local.yaml, service: ocr-service}
+    image: sd6-ocr-dev/ocr-service:local
+    ports: !override []
+    environment:
+      G5__Enabled: 'true'
+      G5__AuthoritativeEnabled: 'true'
+      G5__IntakeEnabled: 'true'
+      Broker__Enabled: 'true'
+      Trust__Enabled: 'true'
+      Artifacts__Enabled: 'true'
+      Engine__Profile: General
+      Engine__PreparationExecutable: /opt/ocr/bin/python
+      Engine__PreparationScript: /app/Engines/prepare_image.py
+      Engine__ManifestPath: /app/contracts/engine-manifest-image.compatibility-v4.json
+      Engine__ManifestSha256: e45d77e84c09faf22fea6d79533451a375922ea1ddb3833f989ec963ecfb320e
+    volumes:
+      - ../manifests/engine-manifest-image.compatibility-v4.json:/app/contracts/engine-manifest-image.compatibility-v4.json:ro
+  ocr-db:
+    labels: *dev-labels
+    # PostgreSQL enforces key ownership. Copy only this new development key;
+    # preserve the image's original entrypoint and first-volume initialization.
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - 'install -o postgres -g postgres -m 600 /run/ocr-postgres/server.key /tmp/ocr-server.key; exec /usr/local/bin/docker-entrypoint.sh "$$@"'
+      - --
+  g5-broker:
+    labels: *dev-labels
+    init: true
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - 'cp /run/ocr-valkey/server.key /tmp/ocr-server.key; cp /run/ocr-valkey/users.acl /tmp/ocr-users.acl; chown valkey:valkey /tmp/ocr-server.key /tmp/ocr-users.acl; chmod 600 /tmp/ocr-server.key /tmp/ocr-users.acl; exec /usr/local/bin/docker-entrypoint.sh "$$@"'
+      - --
+  ocr-migrate:
+    labels: *dev-labels
+    image: sd6-ocr-dev/migrate:local
+  postgres:
+    labels: *dev-labels
+    networks: !override [iam-database]
+  keycloak:
+    labels: *dev-labels
+    networks: !override [iam, iam-database]
+    ports: !override ['127.0.0.1:${SD6_IAM_PORT:-19443}:18443']
+  tika:
+    labels: *dev-labels
+    extends: {file: compose.multiformat.local.yaml, service: tika}
+  gotenberg:
+    labels: *dev-labels
+    extends: {file: compose.multiformat.local.yaml, service: gotenberg}
+  ocr-converters:
+    labels: *dev-labels
+    extends: {file: compose.multiformat.local.yaml, service: ocr-converters}
+    image: sd6-ocr-dev/ocr-service:local
+networks:
+  iam: {labels: *dev-labels}
+  g5: {internal: true, labels: *dev-labels}
+  ocr-database: {internal: true, labels: *dev-labels}
+  iam-database: {internal: true, labels: *dev-labels}
+  conversion: {internal: true, labels: *dev-labels}
+  tika-conversion: {internal: true, labels: *dev-labels}
+  gotenberg-conversion: {internal: true, labels: *dev-labels}
+volumes:
+  ocr-database: {labels: *dev-labels}
+  g5-broker-data: {labels: *dev-labels}
+  iam-data: {labels: *dev-labels}

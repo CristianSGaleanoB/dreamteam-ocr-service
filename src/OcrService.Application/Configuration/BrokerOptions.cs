@@ -3,8 +3,6 @@ namespace OcrService.Application.Configuration;
 public sealed class BrokerOptions
 {
     public bool Enabled { get; set; }
-    public bool IsolatedSynthetic { get; set; }
-    public bool IsolatedGeneral { get; set; }
     public string Endpoint { get; set; } = "";
     public string Username { get; set; } = "";
     public string PasswordFile { get; set; } = "";
@@ -19,7 +17,7 @@ public sealed class BrokerOptions
     public int BatchSize { get; set; } = 8;
     public long ReclaimAfterMilliseconds { get; set; } = 60000;
 
-    public bool IsValid() => (IsolatedSynthetic ^ IsolatedGeneral) && !string.IsNullOrWhiteSpace(Endpoint) &&
+    public bool IsValid() => !string.IsNullOrWhiteSpace(Endpoint) &&
         !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(ServerName) &&
         !string.IsNullOrWhiteSpace(PasswordFile) && !string.IsNullOrWhiteSpace(CertificateAuthorityFile) &&
         new[] { RequestStream, OutcomeStream, DeadLetterStream }.All(s =>

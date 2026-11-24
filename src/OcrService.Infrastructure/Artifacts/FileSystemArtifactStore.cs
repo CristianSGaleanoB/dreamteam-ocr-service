@@ -60,7 +60,10 @@ public sealed partial class FileSystemArtifactStore(ArtifactStorageOptions optio
         });
     }
 
-    public async Task<byte[]> ReadInputAsync(Guid requestId, JsonElement inputArtifact, string holderId, CancellationToken cancellationToken)
+    public Task<byte[]> ReadInputAsync(Guid requestId, JsonElement inputArtifact, string holderId, CancellationToken cancellationToken) =>
+        ReadInputAsync(requestId, inputArtifact, holderId, generalInput ? G5Contracts.GeneralSchemaId : G5Contracts.SchemaId, cancellationToken);
+
+    public async Task<byte[]> ReadInputAsync(Guid requestId, JsonElement inputArtifact, string holderId, string schemaId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Text(inputArtifact, "role") != "processing_input") throw new ArtifactException("ARTIFACT_ROLE");
@@ -86,7 +89,7 @@ public sealed partial class FileSystemArtifactStore(ArtifactStorageOptions optio
                 offset += read;
             }
         });
-        Verify(inputArtifact, content, generalInput ? G5Contracts.GeneralSchemaId : G5Contracts.SchemaId);
+        Verify(inputArtifact, content, schemaId);
         return content;
     }
 

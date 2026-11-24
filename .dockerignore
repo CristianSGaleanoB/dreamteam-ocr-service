@@ -6,3 +6,24 @@
 .nuget/
 .env
 tests/
+
+# Local environments and generated Python files are never build inputs.
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+
+# Regenerable test/build reports and editor backups.
+**/[Bb]in
+**/[Oo]bj
+**/TestResults
+**/coverage
+**/*.bak
+**/*.orig
+**/*.rej
+**/*.swp
+**/*~

@@ -1,5 +1,63 @@
 # Docker configuration
 
+## Workspace hygiene and retained build inputs
+
+Local virtual environments and caches, confirmed .NET build/test output and editor
+backups are not source/build inputs. Keep them outside published source contexts or
+exclude them using the existing ignore files; never hide fixtures, contracts, dependency
+locks or evidence. Before cleanup, check references, unique content and active use.
+Any necessary localized backup belongs outside repositories. Preserve `.local` runtime
+state, export trees, held document artifacts and private `.env`/credential files.
+
+The C#/.NET service uses legitimate external Python OCR dependencies, preparation/
+extraction helpers and test automation. `contracts/multiformat-requirements.txt`, the
+three `Engines/*.py` helpers, `docker/multiformat/`, its launcher, qualification fixtures
+and tests have functional build/runtime/test references; they are not disposable local
+environments. Do not port or remove them as hygiene. Preserve versioned G5/profile/vector
+assets and all image manifests. The multiformat launcher references the JPEG,
+compatibility-v4 and multiformat overlays; v2/v3 and the original manifest retain historical/pin obligations.
+No configuration consolidation or Docker topology change is authorized by cleanup.
+
+For functional restrictions and future priorities, read the complete
+[compatibility master](../../specs/migration/ocr/ocr-compatibility-and-restrictions-master.md)
+and latest owner amendments (§§23–26). Earlier PDF-only, retained-local-extraction and
+environment-label prerequisites are historical for the approved remote scope. Frozen
+profiles, actual TLS/trust, finite limits and durable recovery remain mandatory. Current
+hygiene documentation does not qualify images, resolve incidents or authorize deployment.
+
+## Existing deployment guidance and historical checkpoints
+
+The [2026-11-20 restriction cleanup](../../specs/verification/production-restriction-remediation.md)
+removes synthetic/General isolation declarations as processing prerequisites.
+General configurations use `Engine__Profile=General`, verified PostgreSQL TLS,
+the existing TLS broker roles, G3 trust, artifact storage and G5 admission settings.
+`Broker__IsolatedGeneral` and `Database__IsolatedGeneral` are no longer required.
+The historical plaintext exception remains limited to explicitly isolated synthetic
+tests and is rejected for General, including diagnostics-only composition.
+
+For Django, select the implemented `PAPERLESS_OCR_SERVICE_PROFILE` explicitly:
+`general-pdf`, `general-document` or `general-multiformat`. General needs no synthetic
+document IDs, task IDs, fixture hashes or frozen snapshot file. Keep
+`OCR_SERVICE_MICROSERVICE=false` until separately approved activation. The public
+selector derives intake/reprocess selection; `PAPERLESS_OCR_I8_INTAKE_ENABLED` is
+not an additional requirement when that selector is configured. G1 coordination,
+authenticated connector, finite budgets and artifact paths remain mandatory.
+`PAPERLESS_OCR_I8_ENVIRONMENT` namespaces durable ingress/recovery identities;
+`Trust__Environment` binds signed events. Preserve their existing values for
+retained work; neither is a synthetic-document enrollment switch.
+
+Rebuild changed service assemblies and export their measured multiformat manifest
+before deployment. Existing saved requests and old engine identities must not be
+repinned. The cleanup does not qualify a new image or authorize a restart. Current
+verification reports Docker socket denial, unreadable converter TLS files for the
+configured gateway UID/GID, and separate diagnostics regressions.
+
+For the explicitly requested existing-stack multiformat preparation, see the
+[opt-in local multiformat runbook](multiformat/README.md). Its dedicated launcher
+uses the existing private inputs/project and durable overlays, validates without
+starting, and keeps builds/startup separate. Current preparation is not deployment
+approval; the default launcher and image target below remain unchanged.
+
 All active Compose definitions are in `docker/compose/`. Run commands from the OCR
 Service repository root, with existing reviewed private configuration. Standalone
 base commands retain their repository-root build context. The isolated integration
@@ -13,6 +71,14 @@ database migration image target. It requires no temporary build-context director
 | [compose/compose.iam.yaml](compose/compose.iam.yaml) | Standalone existing Keycloak/PostgreSQL stack; separate IAM project and private environment |
 | [compose/compose.local-integration.yaml](compose/compose.local-integration.yaml) | Isolated Django → ACL → OCR preparation; combine after base and IAM, always with `-p sd6-ocr-local` |
 | [keycloak/ocr-realm.json](keycloak/ocr-realm.json) | Unchanged official realm imported by IAM Compose |
+
+The optional [compatibility revision 2 overlay](compose/compose.compatibility-v2.local.yaml)
+and [candidate manifest](manifests/engine-manifest-image.compatibility-v2.json) bind
+the corrected host/helper without overwriting the original manifest or activating
+a backend. Candidate image qualification and retained old-pin disposition are
+mandatory before applying it. The [consolidated verification and owner commands](../../specs/verification/general-ocr-compatibility.md#manifest-integrity-rebuild-deployment-and-e2e-commands)
+cover the coordinated Django/OCR rebuild, isolated engine tests and conditional
+deployment; no existing container was restarted by this correction.
 
 The [official local integration runbook](../../specs/migration/ocr/local-deployment-integration.md)
 contains owner inputs, filtered source builds, validation, startup, processing

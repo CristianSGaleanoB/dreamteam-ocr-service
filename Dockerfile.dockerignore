@@ -8,6 +8,13 @@
 !src/**
 !contracts/
 !contracts/**
+!docker/
+!docker/multiformat/
+!docker/multiformat/build_manifest.py
+!docker/multiformat/gateway.py
+!docker/multiformat/auxiliaries.json
+!docker/manifests/
+!docker/manifests/engine-manifest-image.compatibility-v4.json
 !tools/OcrService.Database.Migrate/**
 
 **/.git

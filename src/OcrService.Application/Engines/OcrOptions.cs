@@ -14,7 +14,10 @@ public sealed record OcrOptions(
     string Language = "eng",
     string OutputType = "pdf",
     double RotateThreshold = 12,
-    string ColorConversionStrategy = "RGB");
+    string ColorConversionStrategy = "RGB",
+    DocumentRequestOptions? Document = null);
+
+public sealed record DocumentRequestOptions(string FileName, string TimeZone, int MailLayout, string ArchivePolicy, string? CorrelationId = null);
 
 public enum OcrMode
 {

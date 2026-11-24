@@ -1,0 +1,465 @@
+{
+  "host_revision": "svc-2/1",
+  "platform": "linux/amd64",
+  "python_version": "3.14.7",
+  "ocrmypdf_version": "17.12.1",
+  "tesseract_version": "5.5.0",
+  "language_data_digest": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+  "language_data_path": "/usr/share/tesseract-ocr/5/tessdata/eng.traineddata",
+  "pdf_tool_versions": {
+    "ghostscript": "10.05.1",
+    "poppler": "25.03.0",
+    "qpdf": "12.2.0"
+  },
+  "execution_config": {
+    "deadline_seconds": 120,
+    "maximum_concurrency": 1,
+    "maximum_text_bytes": 2097152,
+    "maximum_pdf_bytes": 20971520,
+    "maximum_captured_characters": 2097152,
+    "jobs": 1,
+    "omp_thread_limit": 1
+  },
+  "execution_config_digest": "9a5a41573f2d92c5d085bbf976171b3bbd707f741f613e663e4234e210cb400e",
+  "tool_files": {
+    "ocrmypdf": {
+      "path": "/opt/ocr/bin/ocrmypdf",
+      "sha256": "a13206158bceab887bd87157181cc3afe38e0874e418aa8d4448e0bef0378f63"
+    },
+    "tesseract": {
+      "path": "/usr/bin/tesseract",
+      "sha256": "74b76a5b994adcc18be362bf64ed5118082b2401d5d9a35242e92fc4c62e2b4b"
+    },
+    "ghostscript": {
+      "path": "/usr/bin/gs",
+      "sha256": "791baf36ffa6dc66578c3b0feeb9b9d7ebeab5ef52624b7461550f02341b90ed"
+    },
+    "poppler": {
+      "path": "/usr/bin/pdftotext",
+      "sha256": "7fe3559cac3ba61dd93650a1ba90499b9fc488184ef8d0f2f1305ddf52c0378b"
+    },
+    "qpdf": {
+      "path": "/usr/bin/qpdf",
+      "sha256": "30b2389c3ed0ba73434244fff5b149d4d919279ea7a8c3b1cd9fc25f57ec1792"
+    },
+    "setsid": {
+      "path": "/usr/bin/setsid",
+      "sha256": "3b63f0ac8f72fffabd0b1ac7160a931b7cf09d21bd3676ba3e8dd8e1db029702"
+    }
+  },
+  "python_packages": [
+    {
+      "name": "annotated-types",
+      "version": "0.7.0",
+      "license": "",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ]
+    },
+    {
+      "name": "cffi",
+      "version": "2.0.0",
+      "license": "MIT",
+      "license_classifiers": []
+    },
+    {
+      "name": "charset-normalizer",
+      "version": "3.4.4",
+      "license": "MIT",
+      "license_classifiers": []
+    },
+    {
+      "name": "cryptography",
+      "version": "50.0.0",
+      "license": "Apache-2.0 OR BSD-3-Clause",
+      "license_classifiers": []
+    },
+    {
+      "name": "defusedxml",
+      "version": "0.7.1",
+      "license": "PSFL",
+      "license_classifiers": [
+        "License :: OSI Approved :: Python Software Foundation License"
+      ]
+    },
+    {
+      "name": "Deprecated",
+      "version": "1.3.1",
+      "license": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ]
+    },
+    {
+      "name": "fonttools",
+      "version": "4.62.0",
+      "license": "MIT",
+      "license_classifiers": []
+    },
+    {
+      "name": "fpdf2",
+      "version": "2.8.8",
+      "license": "LGPL-3.0-only",
+      "license_classifiers": []
+    },
+    {
+      "name": "img2pdf",
+      "version": "0.6.3",
+      "license": "",
+      "license_classifiers": [
+        "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)"
+      ]
+    },
+    {
+      "name": "lxml",
+      "version": "6.1.0",
+      "license": "BSD-3-Clause",
+      "license_classifiers": []
+    },
+    {
+      "name": "markdown-it-py",
+      "version": "4.0.0",
+      "license": "",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ]
+    },
+    {
+      "name": "mdurl",
+      "version": "0.1.2",
+      "license": "",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ]
+    },
+    {
+      "name": "ocrmypdf",
+      "version": "17.12.1",
+      "license": "MPL-2.0",
+      "license_classifiers": []
+    },
+    {
+      "name": "packaging",
+      "version": "26.0",
+      "license": "Apache-2.0 OR BSD-2-Clause",
+      "license_classifiers": []
+    },
+    {
+      "name": "pdfminer.six",
+      "version": "20260107",
+      "license": "MIT",
+      "license_classifiers": []
+    },
+    {
+      "name": "pikepdf",
+      "version": "10.2.0",
+      "license": "MPL-2.0",
+      "license_classifiers": []
+    },
+    {
+      "name": "pillow",
+      "version": "12.3.0",
+      "license": "MIT-CMU",
+      "license_classifiers": []
+    },
+    {
+      "name": "pillow_heif",
+      "version": "1.7.0",
+      "license": "BSD-3-Clause",
+      "license_classifiers": []
+    },
+    {
+      "name": "pluggy",
+      "version": "1.6.0",
+      "license": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ]
+    },
+    {
+      "name": "pycparser",
+      "version": "3.0",
+      "license": "BSD-3-Clause",
+      "license_classifiers": []
+    },
+    {
+      "name": "pydantic",
+      "version": "2.12.5",
+      "license": "MIT",
+      "license_classifiers": []
+    },
+    {
+      "name": "pydantic_core",
+      "version": "2.41.5",
+      "license": "MIT",
+      "license_classifiers": []
+    },
+    {
+      "name": "Pygments",
+      "version": "2.20.0",
+      "license": "BSD-2-Clause",
+      "license_classifiers": []
+    },
+    {
+      "name": "pypdfium2",
+      "version": "5.6.0",
+      "license": "BSD-3-Clause, Apache-2.0, dependency licenses",
+      "license_classifiers": []
+    },
+    {
+      "name": "rich",
+      "version": "14.3.1",
+      "license": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ]
+    },
+    {
+      "name": "typing-inspection",
+      "version": "0.4.2",
+      "license": "MIT",
+      "license_classifiers": []
+    },
+    {
+      "name": "typing_extensions",
+      "version": "4.15.0",
+      "license": "PSF-2.0",
+      "license_classifiers": []
+    },
+    {
+      "name": "uharfbuzz",
+      "version": "0.53.3",
+      "license": "Apache License 2.0",
+      "license_classifiers": []
+    },
+    {
+      "name": "wrapt",
+      "version": "2.0.1",
+      "license": "Copyright (c) 2013-2025, Graham Dumpleton",
+      "license_classifiers": []
+    }
+  ],
+  "native_packages": [
+    "adduser=3.152",
+    "apt=3.0.3",
+    "base-files=13.8+deb13u6",
+    "base-passwd=3.6.7",
+    "bash=5.2.37-2+b9",
+    "bsdutils=1:2.41.5-0+deb13u1",
+    "ca-certificates=20250419",
+    "coreutils=9.7-3",
+    "dash=0.5.12-12",
+    "debconf=1.5.91",
+    "debian-archive-keyring=2025.1",
+    "debianutils=5.23.2",
+    "diffutils=1:3.10-4",
+    "dirmngr=2.4.7-21+deb13u1+b5",
+    "dpkg=1.22.22",
+    "findutils=4.10.0-3",
+    "fontconfig=2.15.0-2.3",
+    "fontconfig-config=2.15.0-2.3",
+    "fonts-dejavu-core=2.37-8",
+    "fonts-dejavu-mono=2.37-8",
+    "fonts-urw-base35=20200910-8",
+    "gcc-14-base:amd64=14.2.0-19",
+    "ghostscript=10.05.1~dfsg-1+deb13u1",
+    "gnupg=2.4.7-21+deb13u1",
+    "gnupg-l10n=2.4.7-21+deb13u1",
+    "gpg=2.4.7-21+deb13u1+b5",
+    "gpg-agent=2.4.7-21+deb13u1+b5",
+    "gpgconf=2.4.7-21+deb13u1+b5",
+    "gpgsm=2.4.7-21+deb13u1+b5",
+    "grep=3.11-4",
+    "gzip=1.13-1",
+    "hostname=3.25",
+    "init-system-helpers=1.69~deb13u1",
+    "libacl1:amd64=2.3.2-2+b1",
+    "libapt-pkg7.0:amd64=3.0.3",
+    "libarchive13t64:amd64=3.7.4-4+deb13u1",
+    "libassuan9:amd64=3.0.2-2",
+    "libatomic1:amd64=14.2.0-19",
+    "libattr1:amd64=1:2.5.2-3",
+    "libaudit-common=1:4.0.2-2",
+    "libaudit1:amd64=1:4.0.2-2+b2",
+    "libavahi-client3:amd64=0.8-16",
+    "libavahi-common-data:amd64=0.8-16",
+    "libavahi-common3:amd64=0.8-16",
+    "libblkid1:amd64=2.41.5-0+deb13u1",
+    "libbrotli1:amd64=1.1.0-2+deb13u1",
+    "libbsd0:amd64=0.12.2-2",
+    "libbz2-1.0:amd64=1.0.8-6",
+    "libc-bin=2.41-12+deb13u3",
+    "libc6:amd64=2.41-12+deb13u3",
+    "libcairo2:amd64=1.18.4-1+b1",
+    "libcap-ng0:amd64=0.8.5-4+b1",
+    "libcap2:amd64=1:2.75-10+deb13u1+b1",
+    "libcom-err2:amd64=1.47.2-3+b12",
+    "libcrypt1:amd64=1:4.4.38-1",
+    "libcups2t64:amd64=2.4.10-3+deb13u2",
+    "libcurl3t64-gnutls:amd64=8.14.1-2+deb13u7",
+    "libcurl4t64:amd64=8.14.1-2+deb13u7",
+    "libdatrie1:amd64=0.2.13-3+b1",
+    "libdb5.3t64:amd64=5.3.28+dfsg2-9",
+    "libdbus-1-3:amd64=1.16.2-2",
+    "libdebconfclient0:amd64=0.280",
+    "libdeflate0:amd64=1.23-2",
+    "libexpat1:amd64=2.9.0-1~deb13u1",
+    "libffi8:amd64=3.4.8-2",
+    "libfontconfig1:amd64=2.15.0-2.3",
+    "libfontenc1:amd64=1:1.1.8-1+b2",
+    "libfreetype6:amd64=2.13.3+dfsg-1+deb13u1",
+    "libfribidi0:amd64=1.0.16-1",
+    "libgcc-s1:amd64=14.2.0-19",
+    "libgcrypt20:amd64=1.11.0-7+deb13u1",
+    "libgdbm6t64:amd64=1.24-2",
+    "libgif7:amd64=5.2.2-1+deb13u1",
+    "libglib2.0-0t64:amd64=2.84.4-3~deb13u5",
+    "libgmp10:amd64=2:6.3.0+dfsg-3",
+    "libgnutls30t64:amd64=3.8.9-3+deb13u4",
+    "libgomp1:amd64=14.2.0-19",
+    "libgpg-error0:amd64=1.51-4",
+    "libgpgme11t64:amd64=1.24.2-3",
+    "libgpgmepp6t64:amd64=1.24.2-3",
+    "libgraphite2-3:amd64=1.3.14-2+deb13u1",
+    "libgs-common=10.05.1~dfsg-1+deb13u1",
+    "libgs10:amd64=10.05.1~dfsg-1+deb13u1",
+    "libgs10-common=10.05.1~dfsg-1+deb13u1",
+    "libgssapi-krb5-2:amd64=1.21.3-5+deb13u1",
+    "libharfbuzz0b:amd64=10.2.0-1+deb13u1",
+    "libhogweed6t64:amd64=3.10.1-1",
+    "libice6:amd64=2:1.1.1-1",
+    "libicu76:amd64=76.1-4",
+    "libidn12:amd64=1.43-1",
+    "libidn2-0:amd64=2.3.8-2",
+    "libijs-0.35:amd64=0.35-15.2",
+    "libjbig0:amd64=2.1-6.1+b2",
+    "libjbig2dec0:amd64=0.20-1+deb13u1",
+    "libjpeg62-turbo:amd64=1:2.1.5-4",
+    "libk5crypto3:amd64=1.21.3-5+deb13u1",
+    "libkeyutils1:amd64=1.6.3-6",
+    "libkrb5-3:amd64=1.21.3-5+deb13u1",
+    "libkrb5support0:amd64=1.21.3-5+deb13u1",
+    "libksba8:amd64=1.6.7-2+b1",
+    "liblastlog2-2:amd64=2.41.5-0+deb13u1",
+    "liblcms2-2:amd64=2.16-2+deb13u2",
+    "libldap2:amd64=2.6.10+dfsg-1",
+    "libleptonica6:amd64=1.84.1-4",
+    "liblerc4:amd64=4.0.0+ds-5",
+    "liblz4-1:amd64=1.10.0-4",
+    "liblzma5:amd64=5.8.1-1+deb13u1",
+    "libmd0:amd64=1.1.0-2+b1",
+    "libmount1:amd64=2.41.5-0+deb13u1",
+    "libncursesw6:amd64=6.5+20250216-2",
+    "libnettle8t64:amd64=3.10.1-1",
+    "libnghttp2-14:amd64=1.64.0-1.1+deb13u1",
+    "libnghttp3-9:amd64=1.8.0-1",
+    "libngtcp2-16:amd64=1.11.0-1+deb13u1",
+    "libngtcp2-crypto-gnutls8:amd64=1.11.0-1+deb13u1",
+    "libnpth0t64:amd64=1.8-3",
+    "libnspr4:amd64=2:4.36-1",
+    "libnss3:amd64=2:3.110-1+deb13u5",
+    "libopenjp2-7:amd64=2.5.3-2.1~deb13u2",
+    "libp11-kit0:amd64=0.25.5-3",
+    "libpam-modules:amd64=1.7.0-5",
+    "libpam-modules-bin=1.7.0-5",
+    "libpam-runtime=1.7.0-5",
+    "libpam0g:amd64=1.7.0-5",
+    "libpango-1.0-0:amd64=1.56.3-1",
+    "libpangocairo-1.0-0:amd64=1.56.3-1",
+    "libpangoft2-1.0-0:amd64=1.56.3-1",
+    "libpaper2:amd64=2.2.5-0.3+b2",
+    "libpcre2-8-0:amd64=10.46-1~deb13u1",
+    "libpixman-1-0:amd64=0.44.0-3",
+    "libpng16-16t64:amd64=1.6.48-1+deb13u6",
+    "libpoppler147:amd64=25.03.0-5+deb13u4",
+    "libpsl5t64:amd64=0.21.2-1.1+b1",
+    "libqpdf30:amd64=12.2.0-1",
+    "libreadline8t64:amd64=8.2-6",
+    "librtmp1:amd64=2.4+20151223.gitfa8646d.1-2+b5",
+    "libsasl2-2:amd64=2.1.28+dfsg1-9",
+    "libsasl2-modules-db:amd64=2.1.28+dfsg1-9",
+    "libseccomp2:amd64=2.6.0-2",
+    "libselinux1:amd64=3.8.1-1",
+    "libsemanage-common=3.8.1-1",
+    "libsemanage2:amd64=3.8.1-1",
+    "libsepol2:amd64=3.8.1-1",
+    "libsharpyuv0:amd64=1.5.0-0.1",
+    "libsm6:amd64=2:1.2.6-1",
+    "libsmartcols1:amd64=2.41.5-0+deb13u1",
+    "libsqlite3-0:amd64=3.46.1-7+deb13u1",
+    "libssh2-1t64:amd64=1.11.1-1+deb13u2",
+    "libssl3t64:amd64=3.5.7-1~deb13u2",
+    "libstdc++6:amd64=14.2.0-19",
+    "libsystemd0:amd64=257.13-1~deb13u1",
+    "libtasn1-6:amd64=4.20.0-2+deb13u1",
+    "libtesseract5:amd64=5.5.0-1+b1",
+    "libthai-data=0.1.29-2",
+    "libthai0:amd64=0.1.29-2+b1",
+    "libtiff6:amd64=4.7.0-3+deb13u3",
+    "libtinfo6:amd64=6.5+20250216-2",
+    "libudev1:amd64=257.13-1~deb13u1",
+    "libunistring5:amd64=1.3-2",
+    "libuuid1:amd64=2.41.5-0+deb13u1",
+    "libwebp7:amd64=1.5.0-0.1",
+    "libwebpmux3:amd64=1.5.0-0.1",
+    "libx11-6:amd64=2:1.8.12-1",
+    "libx11-data=2:1.8.12-1",
+    "libxau6:amd64=1:1.0.11-1",
+    "libxcb-render0:amd64=1.17.0-2+b1",
+    "libxcb-shm0:amd64=1.17.0-2+b1",
+    "libxcb1:amd64=1.17.0-2+b1",
+    "libxdmcp6:amd64=1:1.1.5-1",
+    "libxext6:amd64=2:1.3.4-1+b3",
+    "libxml2:amd64=2.12.7+dfsg+really2.9.14-2.1+deb13u3",
+    "libxrender1:amd64=1:0.9.12-1",
+    "libxt6t64:amd64=1:1.2.1-1.2+b2",
+    "libxxhash0:amd64=0.8.3-2",
+    "libzstd1:amd64=1.5.7+dfsg-1",
+    "login=1:4.16.0-2+really2.41.5-0+deb13u1",
+    "login.defs=1:4.17.4-2",
+    "mawk=1.3.4.20250131-1",
+    "mount=2.41.5-0+deb13u1",
+    "ncurses-base=6.5+20250216-2",
+    "ncurses-bin=6.5+20250216-2",
+    "netbase=6.5",
+    "openssl=3.5.7-1~deb13u2",
+    "openssl-provider-legacy=3.5.7-1~deb13u2",
+    "passwd=1:4.17.4-2",
+    "perl-base=5.40.1-6",
+    "pinentry-curses=1.3.1-2",
+    "poppler-data=0.4.12-1",
+    "poppler-utils=25.03.0-5+deb13u4",
+    "qpdf=12.2.0-1",
+    "readline-common=8.2-6",
+    "sed=4.9-2+deb13u1",
+    "sqv=1.3.0-3+b2",
+    "sysvinit-utils=3.14-4",
+    "tar=1.35+dfsg-3.1",
+    "tesseract-ocr=5.5.0-1+b1",
+    "tesseract-ocr-eng=1:4.1.0-2",
+    "tesseract-ocr-osd=1:4.1.0-2",
+    "tzdata=2026b-0+deb13u1",
+    "util-linux=2.41.5-0+deb13u1",
+    "x11-common=1:7.7+24+deb13u1",
+    "xfonts-encodings=1:1.0.4-2.2",
+    "xfonts-utils=1:7.7+7",
+    "zlib1g:amd64=1:1.3.dfsg+really1.3.1-1+b1"
+  ],
+  "provenance": {
+    "legacy_image": "ghcr.io/paperless-ngx/paperless-ngx@sha256:5fa76604a81df6945086e0837b14b56543d137e8ce4f311cc5d9ebe907e74e79",
+    "legacy_lock_sha256": "d1dc99c85d41de9a9055b5c203bec537b6b76f6200ec274756b545c7792bee06",
+    "python_base": "ghcr.io/astral-sh/uv@sha256:768543c09cfe47d3d08c3cbfffadead2029a96d19c3c05285c8b6c6f637aa3a8",
+    "dotnet_runtime_base": "mcr.microsoft.com/dotnet/aspnet@sha256:8af87eba5e7cdafb1514d7388be287365da97c132509e84dfe252ffd552398ca",
+    "debian_snapshot": "20261104T000000Z",
+    "requirements_sha256": "e5a3068ef9424204504baf9a44cdfda5fbdce4b93d485ccac73878b3ec8f86bd"
+  },
+  "input_preparation": {
+    "revision": "image-preparation/1",
+    "script_path": "/app/Engines/prepare_image.py",
+    "script_sha256": "8563929dec3c292ea91576373add757cc8e21c96badfb2e49e5af28e1d203487",
+    "executable_path": "/opt/ocr/bin/python",
+    "executable_sha256": "30a7def0b3e8d24a36d3829202717542bef124c0a40608b2232b7c837b271bc9",
+    "maximum_decoded_pixels": 25000000,
+    "maximum_frames": 1000
+  }
+}

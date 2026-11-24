@@ -22,6 +22,9 @@ public interface IArtifactStore
     /// <summary>Returns the bytes only after the G5 input descriptor and the stored bytes agree.</summary>
     Task<byte[]> ReadInputAsync(Guid requestId, JsonElement inputArtifact, string holderId, CancellationToken cancellationToken);
 
+    Task<byte[]> ReadInputAsync(Guid requestId, JsonElement inputArtifact, string holderId, string schemaId, CancellationToken cancellationToken) =>
+        ReadInputAsync(requestId, inputArtifact, holderId, cancellationToken);
+
     /// <summary>Stores an immutable <c>working_archive</c> or <c>text</c> output and returns its G5 descriptor.</summary>
     Task<JsonElement> WriteOutputAsync(Guid requestId, string role, ReadOnlyMemory<byte> content, string holderId,
         CancellationToken cancellationToken);

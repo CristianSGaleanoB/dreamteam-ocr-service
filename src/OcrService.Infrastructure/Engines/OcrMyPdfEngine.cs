@@ -10,6 +10,7 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
     private readonly EngineOptions options;
     private readonly EngineProcessRunner runner;
     private readonly SemaphoreSlim concurrency;
+    private readonly InputPreparation preparation;
 
     public OcrMyPdfEngine(EngineOptions options, EngineProcessRunner runner)
     {
@@ -17,6 +18,9 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
         this.options = options;
         this.runner = runner;
         concurrency = new SemaphoreSlim(options.MaximumConcurrency);
+        preparation = new InputPreparation(options.ImagePreparationEnabled
+            ? [new PdfInputPreparation(), new ImageInputPreparation(options, runner)]
+            : [new PdfInputPreparation()]);
     }
 
     public static bool ValidateConfiguration(EngineOptions options)
@@ -29,6 +33,8 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             if (FileDigest(bytes) != options.ManifestSha256) return false;
             using var document = JsonDocument.Parse(bytes);
             var manifest = document.RootElement;
+            if (options.Profile == OcrExecutionProfile.General &&
+                manifest.GetProperty("host_revision").GetString() != "svc-2/4") return false;
             if (manifest.GetProperty("execution_config_digest").GetString() != options.ExecutionConfigurationDigest ||
                 PaperlessAcl.Contracts.JsonCanonicalization.Digest(manifest.GetProperty("execution_config").GetRawText()) != options.ExecutionConfigurationDigest ||
                 manifest.GetProperty("language_data_path").GetString() != options.LanguageDataPath ||
@@ -44,6 +50,18 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
                 if (tool.GetProperty("path").GetString() != path ||
                     FileDigest(File.ReadAllBytes(path)) != tool.GetProperty("sha256").GetString()) return false;
             }
+            if (options.ImagePreparationEnabled)
+            {
+                var prepared = manifest.GetProperty("input_preparation");
+                if (prepared.GetProperty("revision").GetString() != "image-preparation/3" ||
+                    prepared.GetProperty("script_path").GetString() != options.PreparationScript ||
+                    prepared.GetProperty("script_sha256").GetString() != FileDigest(File.ReadAllBytes(options.PreparationScript)) ||
+                    prepared.GetProperty("executable_path").GetString() != options.PreparationExecutable ||
+                    prepared.GetProperty("executable_sha256").GetString() != FileDigest(File.ReadAllBytes(options.PreparationExecutable)) ||
+                    prepared.GetProperty("maximum_decoded_pixels").GetInt64() != options.MaximumDecodedPixels ||
+                    prepared.GetProperty("maximum_frames").GetInt32() != options.MaximumPages)
+                    return false;
+            }
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or
@@ -55,11 +73,19 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
 
     private static string FileDigest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
-    public async Task<OcrResult> ProcessAsync(byte[] input, OcrOptions job, CancellationToken cancellationToken)
+    public bool SupportsMediaType(string mediaType) => preparation.Supports(mediaType);
+    public IReadOnlyCollection<string> SupportedMediaTypes => preparation.MediaTypes;
+
+    public Task<OcrResult> ProcessAsync(byte[] input, OcrOptions job, CancellationToken cancellationToken) =>
+        ProcessAsync(new OcrInput(input, "application/pdf"), job, cancellationToken);
+
+    public Task<OcrResult> ProcessAsync(OcrInput input, OcrOptions job, CancellationToken cancellationToken)
     {
-        if (options.Profile == OcrExecutionProfile.General)
-            return await ProcessGeneralAsync(input, job, cancellationToken);
-        return await ProcessSyntheticAsync(input, job, cancellationToken);
+        if (!SupportsMediaType(input.MediaType) || (options.Profile != OcrExecutionProfile.General && input.MediaType != "application/pdf"))
+            throw Unsupported();
+        return options.Profile == OcrExecutionProfile.General
+            ? ProcessGeneralAsync(input, job, cancellationToken)
+            : ProcessSyntheticAsync(input.Content, job, cancellationToken);
     }
 
     public async Task<OcrResult> ProcessSyntheticAsync(byte[] input, OcrOptions job, CancellationToken cancellationToken)
@@ -174,10 +200,17 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             throw Unsupported();
     }
 
-    private async Task<string> ExtractPdfTextAsync(string pdf, string text, string scratch, CancellationToken cancellationToken)
+    private async Task<string> ExtractPdfTextAsync(string pdf, string text, string scratch, CancellationToken cancellationToken,
+        bool required = false)
     {
         var result = await runner.RunAsync(options.PdfTextExecutable, ["-q", "-layout", "-enc", "UTF-8", pdf, text], scratch, cancellationToken);
-        if (result.ExitCode != 0 || !File.Exists(text)) return "";
+        if (result.ExitCode != 0 || !File.Exists(text))
+        {
+            // A failed optional input probe may still proceed to OCR. A required result
+            // extraction must not turn process failure into a successful blank document.
+            if (required) throw InvalidOutput();
+            return "";
+        }
         return TextNormalization.Normalize(TextNormalization.Decode(await ReadBoundedAsync(text, options.MaximumTextBytes, cancellationToken)));
     }
 
@@ -208,9 +241,9 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
     private static OcrProcessingException InvalidOutput() => new("processing_failed", "OCR_INVALID_OUTPUT", false);
 
     private async Task<OcrResult> ProcessGeneralAsync(
-        byte[] input, OcrOptions job, CancellationToken cancellationToken)
+        OcrInput input, OcrOptions job, CancellationToken cancellationToken)
     {
-        if (input.Length > options.MaximumInputBytes)
+        if (input.Content.Length == 0 || input.Content.Length > options.MaximumInputBytes)
             throw new OcrProcessingException("invalid_input", "OCR_INVALID_INPUT", false);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -236,8 +269,8 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             Directory.CreateDirectory(scratch,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-            var source = Path.Combine(scratch, "input.pdf");
-            await File.WriteAllBytesAsync(source, input, deadline.Token);
+            var prepared = await preparation.PrepareAsync(input, job, scratch, deadline.Token);
+            var source = prepared.PdfPath;
 
             // Reject encrypted PDFs before structural JSON validation.
             var inputEncryptionCheck = await runner.RunAsync(
@@ -264,6 +297,7 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             }
             int pageCount;
             bool encrypted;
+            bool tagged;
 
             try
             {
@@ -271,6 +305,7 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
                 pageCount = document.RootElement.GetProperty("pages").GetArrayLength();
                 encrypted = document.RootElement.GetProperty("encrypt")
                     .GetProperty("encrypted").GetBoolean();
+                tagged = IsTaggedPdf(document.RootElement);
             }
             catch (Exception error) when (
                 error is JsonException or KeyNotFoundException or InvalidOperationException)
@@ -286,34 +321,37 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
 
             // Reject signed PDFs using parsed qpdf structure.
 
-            string? originalAutoText = null;
+            var originalPdfText = "";
+            var originalHasText = false;
             var skipTextForAuto = false;
 
-            if (job.Mode == OcrMode.Auto)
+            if (input.MediaType == "application/pdf")
             {
-                originalAutoText = await ExtractPdfTextAsync(
+                originalPdfText = await ExtractPdfTextAsync(
                     source,
                     Path.Combine(scratch, "original-auto-text.txt"),
                     scratch,
-                    deadline.Token);
+                    deadline.Token,
+                    required: job.Mode == OcrMode.Off);
 
-                skipTextForAuto =
-                    originalAutoText.EnumerateRunes().Count() > 50;
+                originalHasText = originalPdfText.Length > 0 &&
+                    (tagged || originalPdfText.EnumerateRunes().Count() > 50);
+            }
+
+            if (job.Mode == OcrMode.Auto)
+            {
+                skipTextForAuto = originalHasText;
 
                 if (skipTextForAuto && !job.ProduceArchive)
                 {
                     deadline.Token.ThrowIfCancellationRequested();
-                    return new OcrResult(originalAutoText, null);
+                    return new OcrResult(originalPdfText, null);
                 }
             }
 
             if (job.Mode == OcrMode.Off)
             {
-                var originalText = await ExtractPdfTextAsync(
-                    source,
-                    Path.Combine(scratch, "original-text.txt"),
-                    scratch,
-                    deadline.Token);
+                var originalText = originalPdfText;
 
                 if (!job.ProduceArchive)
                 {
@@ -334,8 +372,6 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
                     deadline.Token.ThrowIfCancellationRequested();
                     return new OcrResult(originalText, originalPdf);
                 }
-
-                throw Unsupported();
             }
 
             for (var attempt = 0; attempt < 2; attempt++)
@@ -347,11 +383,12 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
                     source,
                     output,
                     sidecar,
-                    skipTextForAuto: skipTextForAuto);
+                    skipTextForAuto: skipTextForAuto,
+                    forceOcr: attempt > 0 && job.Mode != OcrMode.Off);
                 var result = await runner.RunAsync(
                     options.Executable, args, scratch, deadline.Token);
 
-                if (attempt == 0 && result.ExitCode is 2 or 6)
+                if (job.Mode != OcrMode.Off && attempt == 0 && result.ExitCode is 2 or 6)
                     continue;
 
                 RequireEngineSuccess(result.ExitCode);
@@ -380,7 +417,7 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
                     outPages < 1 || outPages > options.MaximumPages || outPages != pageCount)
                     throw InvalidOutput();
 
-                string? text = null;
+                string? text = job.Mode == OcrMode.Off ? originalPdfText : null;
 
                 if (job.Mode != OcrMode.Redo && File.Exists(sidecar))
                 {
@@ -388,18 +425,24 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
                         await ReadBoundedAsync(sidecar, options.MaximumTextBytes, deadline.Token));
 
                     if (!decoded.Contains("[OCR skipped on page", StringComparison.Ordinal))
-                        text = TextNormalization.Normalize(decoded);
+                    {
+                        var normalized = TextNormalization.Normalize(decoded);
+                        if (normalized.Length > 0) text = normalized;
+                    }
                 }
 
                 text ??= await ExtractPdfTextAsync(
-                    output, Path.Combine(scratch, $"extracted-{attempt}.txt"), scratch, deadline.Token);
+                    output, Path.Combine(scratch, $"extracted-{attempt}.txt"), scratch, deadline.Token, required: true);
 
-                if (text.Length == 0 && job.Mode == OcrMode.Force && attempt == 0)
+                if (job.Mode != OcrMode.Off && text.Length == 0 && attempt == 0)
                     continue;
+
+                if (text.Length == 0 && originalHasText)
+                    text = originalPdfText;
 
                 deadline.Token.ThrowIfCancellationRequested();
 
-                return new OcrResult(text ?? string.Empty, pdf);
+                return new OcrResult(text, job.ProduceArchive ? pdf : null);
             }
 
             throw new InvalidOperationException("The bounded engine loop must return or fail.");
@@ -446,6 +489,32 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
                     concurrency.Release();
             }
         }
+    }
+
+    private static bool IsTaggedPdf(JsonElement document)
+    {
+        if (!document.TryGetProperty("qpdf", out var sections) || sections.ValueKind != JsonValueKind.Array ||
+            sections.GetArrayLength() < 2 || sections[1].ValueKind != JsonValueKind.Object)
+            return false;
+        var objects = sections[1];
+        JsonElement Resolve(JsonElement value)
+        {
+            if (value.ValueKind == JsonValueKind.String &&
+                objects.TryGetProperty("obj:" + value.GetString(), out var indirect) &&
+                indirect.ValueKind == JsonValueKind.Object && indirect.TryGetProperty("value", out var resolved))
+                return resolved;
+            return value;
+        }
+        if (!objects.TryGetProperty("trailer", out var trailer) || trailer.ValueKind != JsonValueKind.Object ||
+            !trailer.TryGetProperty("value", out var dictionary) || dictionary.ValueKind != JsonValueKind.Object ||
+            !dictionary.TryGetProperty("/Root", out var root))
+            return false;
+        var catalog = Resolve(root);
+        if (catalog.ValueKind != JsonValueKind.Object || !catalog.TryGetProperty("/MarkInfo", out var markInfo))
+            return false;
+        var markDictionary = Resolve(markInfo);
+        return markDictionary.ValueKind == JsonValueKind.Object &&
+            markDictionary.TryGetProperty("/Marked", out var marked) && Resolve(marked).ValueKind == JsonValueKind.True;
     }
 
     // Inspect qpdf's parsed PDF objects, not raw PDF bytes. AcroForm alone is not a signature.

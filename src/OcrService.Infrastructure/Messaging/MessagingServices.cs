@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OcrService.Application;
@@ -16,18 +17,16 @@ namespace OcrService.Infrastructure.Messaging;
 
 public static class MessagingServices
 {
-    /// <summary>Explicit isolated-profile activation. No broker or database is registered by default.</summary>
+    /// <summary>Opt-in processing composition. No broker or database is registered by default.</summary>
     public static IServiceCollection AddOcrMessaging(this IServiceCollection services, IConfiguration configuration)
     {
         var g5 = configuration.GetValue<bool>("G5:Enabled");
-        if (configuration.GetValue<bool>("Broker:IsolatedGeneral") || configuration.GetValue<bool>("Database:IsolatedGeneral"))
+        if (configuration.GetValue<bool>("Broker:Enabled") &&
+            Enum.TryParse<OcrExecutionProfile>(configuration["Engine:Profile"], true, out var profile) &&
+            profile == OcrExecutionProfile.General)
         {
-            if (!g5 || !configuration.GetValue<bool>("Broker:IsolatedGeneral") ||
-                !configuration.GetValue<bool>("Database:IsolatedGeneral") ||
-                configuration.GetValue<bool>("Broker:IsolatedSynthetic") || configuration.GetValue<bool>("Database:IsolatedSynthetic") ||
-                configuration.GetValue<bool>("Database:AllowUnencryptedIsolatedDatabase") ||
-                !Enum.TryParse<OcrExecutionProfile>(configuration["Engine:Profile"], true, out var profile) || profile != OcrExecutionProfile.General)
-                throw new InvalidOperationException("General isolated processing requires matching broker/database policy, G5 and the general engine.");
+            if (!g5 || configuration.GetValue<bool>("Database:AllowUnencryptedIsolatedDatabase"))
+                throw new InvalidOperationException("General processing requires G5 and verified database TLS.");
         }
         services.AddOptions<G5AdmissionOptions>().Bind(configuration.GetSection("G5"))
             .Validate(o => o.IsValid(), "Authoritative processing requires G5 activation.").ValidateOnStart();
@@ -37,7 +36,7 @@ public static class MessagingServices
         if (!configuration.GetValue<bool>("Broker:Enabled")) return services;
         services.AddOptions<BrokerOptions>().Bind(configuration.GetSection("Broker"))
             .Validate(o => o.IsValid() && File.Exists(o.PasswordFile) && File.Exists(o.CertificateAuthorityFile),
-                "Invalid isolated OCR broker configuration.").ValidateOnStart();
+                "Invalid OCR broker configuration.").ValidateOnStart();
         services.AddOptions<DeliveryOptions>().Bind(configuration.GetSection("Delivery"))
             .Validate(o => o.IsValid(), "Explicit bounded delivery policies are required.")
             .Validate(o => o.LeaseRenewalMilliseconds < configuration.GetValue("Database:LeaseDurationSeconds", 60) * 1000L / 2 &&
@@ -52,10 +51,11 @@ public static class MessagingServices
             provider.GetRequiredService<IOptions<BrokerOptions>>().Value, trusted ? provider.GetRequiredService<EventSigner>() : null));
         if (g5)
         {
-            services.AddSingleton(provider =>
+            services.TryAddSingleton(provider =>
             {
                 var engine = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
-                return new G5Contracts(CanonicalCatalog.Verify(engine.ContractsRoot), engine.ManifestSha256);
+                return new G5Contracts(CanonicalCatalog.Verify(engine.ContractsRoot), engine.ManifestSha256,
+                    engine.MultiformatEnabled ? engine.MultiformatManifestSha256 : null);
             });
             services.AddSingleton<G5JobEventContracts>();
             services.AddSingleton<IJobStore>(provider => new PostgresJobStore(provider.GetRequiredService<PostgresDatabase>(),
@@ -73,7 +73,8 @@ public static class MessagingServices
                 provider.GetRequiredService<G5JobEventContracts>(), provider.GetRequiredService<G5JobExecution>(),
                 provider.GetRequiredService<EventVerifier>(), provider.GetRequiredService<IOptions<BrokerOptions>>().Value,
                 provider.GetRequiredService<IOptions<DeliveryOptions>>().Value, provider.GetRequiredService<ILogger<G5RequestWorker>>(),
-                provider.GetRequiredService<IOptions<G5AdmissionOptions>>().Value));
+                provider.GetRequiredService<IOptions<G5AdmissionOptions>>().Value,
+                provider.GetRequiredService<IOptions<EngineOptions>>().Value));
             services.AddSingleton(provider => new OcrOutboxPublisher(provider.GetRequiredService<IEventStreams>(),
                 provider.GetRequiredService<IOutbox>(), provider.GetRequiredService<EventContracts>(),
                 provider.GetRequiredService<IOptions<DeliveryOptions>>().Value, provider.GetRequiredService<ILogger<OcrOutboxPublisher>>(),

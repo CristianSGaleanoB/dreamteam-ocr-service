@@ -1,0 +1,16 @@
+services:
+  ocr-service:
+    environment:
+      Engine__ManifestPath: /app/contracts/engine-manifest-image.compatibility-v4.json
+      Engine__ManifestSha256: e45d77e84c09faf22fea6d79533451a375922ea1ddb3833f989ec963ecfb320e
+    volumes:
+      - ../manifests/engine-manifest-image.compatibility-v4.json:/app/contracts/engine-manifest-image.compatibility-v4.json:ro
+
+  acl:
+    environment:
+      Acl__G5__Runtime__EngineDigest: e45d77e84c09faf22fea6d79533451a375922ea1ddb3833f989ec963ecfb320e
+
+  django:
+    environment:
+      PAPERLESS_OCR_I7_EXECUTION_DEADLINE_SECONDS: "120"
+      PAPERLESS_OCR_I7_WAIT_SECONDS: "180"

@@ -9,11 +9,16 @@ public static class EngineArgumentBuilder
         string source,
         string output,
         string sidecar,
-        bool skipTextForAuto = false)
+        bool skipTextForAuto = false,
+        bool forceOcr = false)
     {
         var parameters = OcrEngineParameters.From(options);
+        if (options.Mode == OcrMode.Off)
+            return ["--skip-text", "--ocr-engine", "none", "--output-type", options.OutputType,
+                "--color-conversion-strategy", options.ColorConversionStrategy, "--jobs", "1",
+                "--no-progress-bar", source, output];
         var args = new List<string>();
-        switch (options.Mode)
+        switch (forceOcr ? OcrMode.Force : options.Mode)
         {
             case OcrMode.Force:
                 args.Add("--force-ocr");

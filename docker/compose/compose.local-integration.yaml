@@ -2,51 +2,10 @@
 # Security-sensitive deployment DRAFT; owner qualification is required before activation.
 services:
   ocr-service:
-    build:
-      context: ../..
-    image: sd6-ocr-local/ocr-service:local
-    init: true
+    extends:
+      file: compose.ocr-runtime.yaml
+      service: ocr-service
     ports: !override []
-    environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      G5__Enabled: ${G5__Enabled:-false}
-      G5__AuthoritativeEnabled: ${G5__AuthoritativeEnabled:-false}
-      G5__IntakeEnabled: ${G5__IntakeEnabled:-false}
-      Broker__Enabled: ${Broker__Enabled:-false}
-      Artifacts__Enabled: ${Artifacts__Enabled:-false}
-      Trust__Enabled: ${Trust__Enabled:-false}
-      Diagnostics__Enabled: ${Diagnostics__Enabled:-false}
-      Database__IsolatedSynthetic: ${Database__IsolatedSynthetic:-false}
-      Broker__IsolatedSynthetic: ${Broker__IsolatedSynthetic:-false}
-      Authentication__AllowInsecureIsolatedAuthority: 'false'
-      Database__AllowUnencryptedIsolatedDatabase: 'false'
-      Artifacts__Root: /var/ocr-artifacts
-      Broker__PasswordFile: /run/ocr-worker/broker-password
-      Broker__CertificateAuthorityFile: /run/ocr-public/ca.pem
-      Trust__RegistryPath: /run/ocr-public/trust-registry.json
-      Trust__SigningKeyPath: /run/ocr-worker/event-signing.pem
-      SSL_CERT_FILE: /run/ocr-public/ca.pem
-      NO_PROXY: keycloak,acl,g5-broker,ocr-db,localhost,127.0.0.1
-    volumes:
-      - type: bind
-        source: ${SD6_LOCAL_INPUT_ROOT:?Supply the absolute reviewed local input directory}/public
-        target: /run/ocr-public
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/worker
-        target: /run/ocr-worker
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${SD6_LOCAL_ARTIFACT_ROOT:?Supply a new isolated artifact directory}
-        target: /var/ocr-artifacts
-        bind: {create_host_path: false}
-    networks: [g5, ocr-database, iam]
-    depends_on:
-      ocr-db: {condition: service_healthy}
-      g5-broker: {condition: service_started}
-      keycloak: {condition: service_healthy}
 
   acl:
     build:
@@ -58,6 +17,7 @@ services:
       - path: ../../../paperless-ngx/PaperlessAcl/.env
         required: true
     environment:
+      Acl__G5__Runtime__CatalogRoot: /app/canonical-contracts/catalog
       ASPNETCORE_ENVIRONMENT: Production
       Acl__Historical__Enabled: 'false'
       Acl__G5__Enabled: ${Acl__G5__Enabled:-false}
@@ -68,7 +28,6 @@ services:
       Kestrel__Certificates__Default__Path: /run/ocr-acl/server.crt
       Kestrel__Certificates__Default__KeyPath: /run/ocr-acl/server.key
       SSL_CERT_FILE: /run/ocr-public/ca.pem
-      Acl__G5__Runtime__CatalogRoot: /app/canonical-contracts
       Acl__G5__Runtime__ArtifactRoot: /var/ocr-artifacts
       Acl__G5__Runtime__BrokerPasswordFile: /run/ocr-acl/broker-password
       Acl__G5__Runtime__CertificateAuthorityFile: /run/ocr-public/ca.pem
@@ -179,65 +138,19 @@ services:
     networks: [legacy]
 
   ocr-db:
-    image: postgres:18.4
-    command: [postgres, -c, config_file=/run/ocr-postgres/postgresql.conf]
-    environment:
-      POSTGRES_DB: ocr
-      POSTGRES_USER: ocr_admin
-      POSTGRES_PASSWORD_FILE: /run/ocr-postgres/admin-password
-      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
-    volumes:
-      - ocr-database:/var/lib/postgresql
-      - type: bind
-        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/postgres
-        target: /run/ocr-postgres
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/postgres-init
-        target: /docker-entrypoint-initdb.d
-        read_only: true
-        bind: {create_host_path: false}
-    networks: [ocr-database]
-    healthcheck:
-      test: [CMD, runuser, -u, postgres, --, pg_isready, -U, ocr_admin, -d, ocr]
-      interval: 3s
-      timeout: 3s
-      retries: 30
+    extends:
+      file: compose.ocr-runtime.yaml
+      service: ocr-db
 
   g5-broker:
-    image: docker.io/valkey/valkey:9-alpine
-    command: [valkey-server, /run/ocr-valkey/valkey.conf]
-    volumes:
-      - g5-broker-data:/data
-      - type: bind
-        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/valkey
-        target: /run/ocr-valkey
-        read_only: true
-        bind: {create_host_path: false}
-    networks: [g5]
+    extends:
+      file: compose.ocr-runtime.yaml
+      service: g5-broker
 
   ocr-migrate:
-    profiles: [migration]
-    build:
-      context: ../..
-      dockerfile: Dockerfile
-      target: migration
-    image: sd6-ocr-local/migrate:local
-    env_file:
-      - path: ../../.env
-        required: true
-    environment:
-      Database__AllowUnencryptedIsolatedDatabase: 'false'
-    volumes:
-      - type: bind
-        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/public
-        target: /run/ocr-public
-        read_only: true
-        bind: {create_host_path: false}
-    networks: [ocr-database]
-    depends_on:
-      ocr-db: {condition: service_healthy}
+    extends:
+      file: compose.ocr-runtime.yaml
+      service: ocr-migrate
 
   # Reuse the unchanged realm and TLS-only Keycloak service from compose.iam.yaml.
   # Keep the IAM database off the client-facing IAM network in this topology.

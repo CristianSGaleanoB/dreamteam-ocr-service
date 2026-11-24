@@ -14,7 +14,7 @@ public sealed class PostgresDatabase
 
     public PostgresDatabase(DatabaseOptions options, ILogger<PostgresDatabase>? logger = null)
     {
-        if (!IsValid(options)) throw new ArgumentException("Invalid isolated OCR database configuration.");
+        if (!IsValid(options)) throw new ArgumentException("Invalid OCR database configuration.");
         var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString)
         {
             CommandTimeout = options.CommandTimeoutSeconds, Timeout = options.ConnectionTimeoutSeconds,

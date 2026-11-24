@@ -30,7 +30,10 @@ public static class PersistenceServices
     {
         services.AddOptions<DatabaseOptions>().Bind(configuration.GetSection("Database"))
             .PostConfigure(options => options.ConnectionString = configuration.GetConnectionString("OcrDb") ?? "")
-            .Validate(PostgresDatabase.IsValid, "Invalid isolated OCR database configuration.").ValidateOnStart();
+            .Validate(PostgresDatabase.IsValid, "Invalid OCR database configuration.")
+            .Validate(o => !Enum.TryParse<OcrExecutionProfile>(configuration["Engine:Profile"], true, out var profile) ||
+                profile != OcrExecutionProfile.General || !o.AllowUnencryptedIsolatedDatabase,
+                "General processing requires PostgreSQL certificate and hostname verification.").ValidateOnStart();
         return services;
     }
 }

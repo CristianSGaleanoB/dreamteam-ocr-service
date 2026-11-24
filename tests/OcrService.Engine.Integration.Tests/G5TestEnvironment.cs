@@ -71,6 +71,7 @@ public sealed class G5TestEnvironment : IDisposable
     public void PinManifest(EngineOptions options)
     {
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(ContractsRoot, "engine-manifest.json")))!;
+        if (options.Profile == OcrExecutionProfile.General) manifest["host_revision"] = "svc-2/4";
         var settings = new JsonObject
         {
             ["deadline_seconds"] = options.DeadlineSeconds, ["maximum_concurrency"] = options.MaximumConcurrency,
