@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using OcrService.Application.Configuration;
 using OcrService.Application.Jobs;
 using OcrService.Infrastructure.Diagnostics;
+using OcrService.Infrastructure.Providers;
 
 namespace OcrService.Infrastructure.Persistence;
 
@@ -31,8 +32,8 @@ public static class PersistenceServices
         services.AddOptions<DatabaseOptions>().Bind(configuration.GetSection("Database"))
             .PostConfigure(options => options.ConnectionString = configuration.GetConnectionString("OcrDb") ?? "")
             .Validate(PostgresDatabase.IsValid, "Invalid OCR database configuration.")
-            .Validate(o => !Enum.TryParse<OcrExecutionProfile>(configuration["Engine:Profile"], true, out var profile) ||
-                profile != OcrExecutionProfile.General || !o.AllowUnencryptedIsolatedDatabase,
+            .Validate(o => !ProviderServices.IsCloud(configuration) && (!Enum.TryParse<OcrExecutionProfile>(configuration["Engine:Profile"], true, out var profile) ||
+                profile != OcrExecutionProfile.General) || !o.AllowUnencryptedIsolatedDatabase,
                 "General processing requires PostgreSQL certificate and hostname verification.").ValidateOnStart();
         return services;
     }
