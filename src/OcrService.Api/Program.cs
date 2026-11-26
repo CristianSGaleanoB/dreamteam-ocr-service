@@ -11,12 +11,43 @@ using OcrService.Infrastructure.Diagnostics;
 using OcrService.Infrastructure.Engines;
 using OcrService.Infrastructure.Messaging;
 using PaperlessAcl.Contracts;
+using OcrService.Infrastructure.Providers;
+using OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
+
+if (args.Length == 1 && args[0] is "--probe-liveness" or "--probe-readiness")
+{
+    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+    try
+    {
+        using var response = await client.GetAsync("http://127.0.0.1:8080/health" + (args[0] == "--probe-readiness" ? "/ready" : ""));
+        Environment.ExitCode = response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch (HttpRequestException) { Environment.ExitCode = 1; }
+    catch (OperationCanceledException) { Environment.ExitCode = 1; }
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration["cloud-manifest-output"] is { } manifestOutput)
+{
+    var documents = builder.Configuration.GetSection(DocumentProcessingOptions.SectionName).Get<DocumentProcessingOptions>() ?? new();
+    var azure = builder.Configuration.GetSection(AzureDocumentIntelligenceOptions.SectionName).Get<AzureDocumentIntelligenceOptions>() ?? new();
+    var execution = builder.Configuration.GetSection(CloudExecutionOptions.SectionName).Get<CloudExecutionOptions>() ?? new();
+    if (!documents.IsRuntimeValid() || !azure.IsValid() || !execution.IsValid()) throw new InvalidDataException("Cloud measurement configuration is invalid.");
+    CanonicalCatalog.Verify(documents.ContractsRoot);
+    var bytes = CloudManifest.Measure(azure, documents, execution);
+    await using var output = new FileStream(manifestOutput, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    await output.WriteAsync(bytes);
+    Console.WriteLine("Cloud manifest measured; no provider request or credential read performed.");
+    return;
+}
 
 builder.Logging.AddJsonConsole();
 builder.Services.AddHealthChecks();
 builder.Services.AddOpenApi();
+builder.Services.AddCloudProvider(builder.Configuration);
+if (!ProviderServices.IsCloud(builder.Configuration))
+{
 builder.Services.AddOptions<EngineOptions>()
     .BindConfiguration("Engine")
     .PostConfigure(options =>
@@ -71,6 +102,7 @@ builder.Services.AddSingleton<IOcrProcessor>(provider => new OcrProcessor(
     provider.GetRequiredService<IOcrEngine>(),
     provider.GetRequiredService<EventContracts>(),
     provider.GetRequiredService<IOptions<EngineOptions>>().Value));
+}
 builder.Services.AddOcrMessaging(builder.Configuration);
 builder.Services.AddOcrArtifacts(builder.Configuration);
 var diagnostics = builder.Services.AddOcrDiagnostics(builder.Configuration);

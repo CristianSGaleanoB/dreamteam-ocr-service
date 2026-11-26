@@ -12,6 +12,8 @@ using OcrService.Infrastructure.Contracts;
 using OcrService.Infrastructure.Persistence;
 using OcrService.Infrastructure.Trust;
 using PaperlessAcl.Contracts;
+using OcrService.Infrastructure.Providers;
+using OcrService.Application.Providers;
 
 namespace OcrService.Infrastructure.Messaging;
 
@@ -21,9 +23,10 @@ public static class MessagingServices
     public static IServiceCollection AddOcrMessaging(this IServiceCollection services, IConfiguration configuration)
     {
         var g5 = configuration.GetValue<bool>("G5:Enabled");
+        var cloud = ProviderServices.IsCloud(configuration);
         if (configuration.GetValue<bool>("Broker:Enabled") &&
-            Enum.TryParse<OcrExecutionProfile>(configuration["Engine:Profile"], true, out var profile) &&
-            profile == OcrExecutionProfile.General)
+            (cloud || Enum.TryParse<OcrExecutionProfile>(configuration["Engine:Profile"], true, out var profile) &&
+            profile == OcrExecutionProfile.General))
         {
             if (!g5 || configuration.GetValue<bool>("Database:AllowUnencryptedIsolatedDatabase"))
                 throw new InvalidOperationException("General processing requires G5 and verified database TLS.");
@@ -62,19 +65,22 @@ public static class MessagingServices
                 provider.GetRequiredService<G5JobEventContracts>()));
             services.AddSingleton(provider => new G5JobProcessor(provider.GetRequiredService<G5Contracts>(),
                 provider.GetRequiredService<OcrService.Application.Artifacts.IArtifactStore>(),
-                provider.GetRequiredService<OcrService.Application.Engines.IOcrProcessor>(),
-                provider.GetRequiredService<IOptions<EngineOptions>>().Value));
+                cloud ? null : provider.GetRequiredService<OcrService.Application.Engines.IOcrProcessor>(),
+                cloud ? null : provider.GetRequiredService<IOptions<EngineOptions>>().Value,
+                cloud ? provider.GetRequiredService<IProviderExecution>() : null));
             services.AddSingleton(provider => new G5JobExecution(provider.GetRequiredService<IJobStore>(),
                 provider.GetRequiredService<G5JobEventContracts>(), provider.GetRequiredService<G5JobProcessor>(),
                 provider.GetRequiredService<OcrService.Application.Artifacts.IArtifactStore>(),
-                provider.GetRequiredService<IOptions<DeliveryOptions>>().Value));
+                provider.GetRequiredService<IOptions<DeliveryOptions>>().Value,
+                cloud ? provider.GetRequiredService<IProviderExecutionStore>() : null));
             services.AddSingleton(provider => new G5RequestWorker(provider.GetRequiredService<IEventStreams>(),
                 provider.GetRequiredService<IJobStore>(), provider.GetRequiredService<IOutbox>(),
                 provider.GetRequiredService<G5JobEventContracts>(), provider.GetRequiredService<G5JobExecution>(),
                 provider.GetRequiredService<EventVerifier>(), provider.GetRequiredService<IOptions<BrokerOptions>>().Value,
                 provider.GetRequiredService<IOptions<DeliveryOptions>>().Value, provider.GetRequiredService<ILogger<G5RequestWorker>>(),
                 provider.GetRequiredService<IOptions<G5AdmissionOptions>>().Value,
-                provider.GetRequiredService<IOptions<EngineOptions>>().Value));
+                cloud ? null : provider.GetRequiredService<IOptions<EngineOptions>>().Value,
+                cloud ? provider.GetRequiredService<IProviderExecutionStore>() : null, cloud));
             services.AddSingleton(provider => new OcrOutboxPublisher(provider.GetRequiredService<IEventStreams>(),
                 provider.GetRequiredService<IOutbox>(), provider.GetRequiredService<EventContracts>(),
                 provider.GetRequiredService<IOptions<DeliveryOptions>>().Value, provider.GetRequiredService<ILogger<OcrOutboxPublisher>>(),

@@ -3,7 +3,7 @@ namespace OcrService.Application.Jobs;
 public readonly record struct JobKey(Guid RequestId, long Generation);
 public enum JobState { Pending, Leased, Completed }
 public enum AdmissionDisposition { Admitted, Duplicate, Conflict }
-public enum CompletionDisposition { Completed, Duplicate, Conflict, LeaseLost }
+public enum CompletionDisposition { Completed, Duplicate, Conflict, LeaseLost, Deferred }
 public sealed record ExecutionLease(JobKey Job, Guid Token, string Owner, DateTimeOffset ExpiresAt, long Revision);
 public sealed record JobSnapshot(JobKey Key, string RequestBody, JobState State, long Revision,
     ExecutionLease? Lease, string? OutcomeBody, DateTimeOffset? AdmittedAt = null);

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using OcrService.Application.Artifacts;
 using OcrService.Application.Configuration;
 using OcrService.Application.Engines;
+using OcrService.Application.Providers;
 using PaperlessAcl.Contracts;
 
 namespace OcrService.Application.Jobs;
@@ -13,11 +14,12 @@ namespace OcrService.Application.Jobs;
 /// ACK or hold release. The caller must retain holds until its durable terminal commit succeeds.
 /// An optional absolute execution deadline caps, and never extends, the canonical request budget.
 /// It is intentionally not registered in the synthetic worker's composition.</summary>
-public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifacts, IOcrProcessor processor,
-    EngineOptions? engineOptions = null)
+public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifacts, IOcrProcessor? processor,
+    EngineOptions? engineOptions = null, IProviderExecution? cloud = null)
 {
     public async Task<string> ProcessAsync(string requestBody, Guid outcomeEventId, string processingHolderId,
-        string producerHolderId, CancellationToken cancellationToken = default, DateTimeOffset? executionDeadline = null)
+        string producerHolderId, CancellationToken cancellationToken = default, DateTimeOffset? executionDeadline = null,
+        ExecutionLease? executionLease = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var document = JsonDocument.Parse(contracts.Read(requestBody));
@@ -42,8 +44,10 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
         {
             deadline.Token.ThrowIfCancellationRequested();
             var schema = request.GetProperty("schema_id").GetString()!;
+            var cloudRequest = schema == G5Contracts.CloudSchemaId;
+            var documentRequest = schema is G5Contracts.MultiformatSchemaId or G5Contracts.CloudSchemaId;
             var general = G5Contracts.IsGeneralSchema(schema);
-            if (engineOptions is not null && general != (engineOptions.Profile == OcrExecutionProfile.General))
+            if (!cloudRequest && engineOptions is not null && general != (engineOptions.Profile == OcrExecutionProfile.General))
                 throw new OcrProcessingException("unsupported_profile", "OCR_UNSUPPORTED_PROFILE", false);
             var inputArtifact = request.GetProperty("payload").GetProperty("input");
             if (general && engineOptions is not null &&
@@ -54,8 +58,7 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
             var snapshot = request.GetProperty("snapshot");
             var options = snapshot.GetProperty("effective_options");
             var archiveIntent = snapshot.GetProperty("required_outputs").GetProperty("archive_intent").GetBoolean();
-            var result = await processor.ProcessAsync(input, inputArtifact.GetProperty("media_type").GetString()!,
-                new OcrOptions(
+            var savedOptions = new OcrOptions(
                     Mode: Enum.Parse<OcrMode>(options.GetProperty("mode").GetString()!, ignoreCase: true),
                     Pages: NullableInt(options, "pages"), ProduceArchive: archiveIntent,
                     ImageDpi: NullableInt(options, "image_dpi"), Rotate: options.GetProperty("rotate").GetBoolean(), Deskew: options.GetProperty("deskew").GetBoolean(),
@@ -67,16 +70,24 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
                     OutputType: options.GetProperty("output_type").GetString()!,
                     RotateThreshold: options.GetProperty("rotate_threshold").GetDouble(),
                     ColorConversionStrategy: options.GetProperty("color_conversion_strategy").GetString()!,
-                    Document: schema == G5Contracts.MultiformatSchemaId ? new(
+                    Document: documentRequest ? new(
                         snapshot.GetProperty("document_options").GetProperty("file_name").GetString()!,
                         snapshot.GetProperty("document_options").GetProperty("time_zone").GetString()!,
                         snapshot.GetProperty("document_options").GetProperty("mail_layout").GetInt32(),
                         snapshot.GetProperty("document_options").GetProperty("archive_policy").GetString()!,
-                        request.GetProperty("correlation_id").GetString()) : null), deadline.Token);
+                        request.GetProperty("correlation_id").GetString()) : null);
+            var media = inputArtifact.GetProperty("media_type").GetString()!;
+            var result = cloudRequest
+                ? cloud is not null && executionLease is not null
+                    ? await cloud.AdvanceAsync(executionLease, new(input, media), savedOptions, deadline.Token)
+                    : throw new OcrProcessingException("unsupported_profile", "OCR_CLOUD_UNAVAILABLE", false)
+                : processor is not null ? await processor.ProcessAsync(input, media, savedOptions, deadline.Token)
+                    : throw new OcrProcessingException("unsupported_profile", "OCR_LOCAL_UNAVAILABLE", false);
             deadline.Token.ThrowIfCancellationRequested();
-            if (schema == G5Contracts.MultiformatSchemaId)
+            if (documentRequest)
             {
                 if (result.Extraction is null) throw new OcrProcessingException("processing_failed", "OCR_INVALID_OUTPUT", false);
+                if (cloudRequest) ValidateCloudExtraction(result);
                 archiveIntent = DocumentExtraction.RequiresArchive(snapshot, result.Extraction);
             }
             if (result.Text is null || result.Text.Contains('\0') ||
@@ -103,7 +114,7 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
                 text = new { representation = "artifact", artifact = text },
                 archive = archivePayload
             })!;
-            if (schema == G5Contracts.MultiformatSchemaId)
+            if (documentRequest)
             {
                 if (result.Extraction is null) throw new OcrProcessingException("processing_failed", "OCR_INVALID_OUTPUT", false);
                 payload["extraction"] = JsonSerializer.SerializeToNode(result.Extraction);
@@ -129,7 +140,14 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
         outcome["causation_id"] = request.GetProperty("event_id").GetString();
         outcome["producer"] = "ocr-service";
         outcome["payload"] = payload;
-        var canonical = contracts.Read(outcome.ToJsonString());
+        string canonical;
+        try { canonical = contracts.Read(outcome.ToJsonString()); }
+        catch (ContractException) when (type == "OcrCompleted")
+        {
+            outcome["event_type"] = "OcrFailed";
+            outcome["payload"] = Failure("processing_failed", "OCR_INVALID_OUTPUT", false);
+            canonical = contracts.Read(outcome.ToJsonString());
+        }
         contracts.ValidateOutcome(requestBody, canonical, request.GetProperty("attempt_generation").GetInt64(),
             request.GetProperty("checksum").GetProperty("digest").GetString()!);
         return canonical;
@@ -137,6 +155,23 @@ public sealed class G5JobProcessor(G5Contracts contracts, IArtifactStore artifac
 
     private static JsonNode Failure(string category, string safeCode, bool retryable) => JsonSerializer.SerializeToNode(new
         { disposition = "processing_failed", category, safe_code = safeCode, retryable })!;
+
+    private static void ValidateCloudExtraction(OcrResult result)
+    {
+        if (result.Extraction is not { SourceMediaType: not null, Metadata: not null, ArchiveMetadata: not null } extraction ||
+            extraction.Metadata.Concat(extraction.ArchiveMetadata).Any(entry => entry is null))
+            throw new OcrProcessingException("processing_failed", "OCR_INVALID_OUTPUT", false);
+        try
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(extraction);
+            if (bytes.Length > OcrProtocol.MaximumEventBytes / 2)
+                throw new OcrProcessingException("processing_failed", "OCR_INVALID_OUTPUT", false);
+            using var parsed = JsonDocument.Parse(bytes);
+            _ = DocumentExtraction.Read(parsed.RootElement, result.Archive is not null);
+        }
+        catch (Exception error) when (error is ContractException or JsonException)
+        { throw new OcrProcessingException("processing_failed", "OCR_INVALID_OUTPUT", false, error); }
+    }
 
     private static int? NullableInt(JsonElement options, string name) =>
         options.GetProperty(name).ValueKind == JsonValueKind.Null ? null : options.GetProperty(name).GetInt32();

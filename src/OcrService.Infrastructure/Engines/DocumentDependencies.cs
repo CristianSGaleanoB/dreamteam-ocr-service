@@ -50,6 +50,23 @@ public sealed class DocumentDependencies(HttpClient tika, HttpClient gotenberg)
         Convert("forms/pdfengines/merge", pdfs.Select((pdf, index) => ($"part-{index}.pdf", pdf, "application/pdf")).ToArray(),
             new Dictionary<string, string>(), outputType, maximum, ct, correlationId);
 
+    public async Task<byte[]> ConvertPdfAsync(byte[] pdf, string outputType, int maximum, CancellationToken ct, string correlationId)
+    {
+        var flavour = outputType switch { "pdfa-1" => "PDF/A-1b", "pdfa" or "pdfa-2" => "PDF/A-2b",
+            "pdfa-3" => "PDF/A-3b", _ => throw new OcrProcessingException("unsupported_profile", "OCR_UNSUPPORTED_PROFILE", false) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "forms/pdfengines/convert");
+        AddCorrelation(request, correlationId);
+        using var form = new MultipartFormDataContent();
+        var content = new ByteArrayContent(pdf);
+        content.Headers.ContentType = new("application/pdf");
+        form.Add(content, "files", "document.pdf");
+        form.Add(new StringContent(flavour), "pdfa");
+        request.Content = form;
+        var bytes = await Send(gotenberg, request, maximum, ct);
+        if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw Invalid();
+        return bytes;
+    }
+
     private async Task<byte[]> Convert(string route, IReadOnlyList<(string Name, byte[] Content, string Media)> files,
         Dictionary<string, string> fields, string outputType, int maximum, CancellationToken ct, string correlationId)
     {
