@@ -13,11 +13,11 @@ namespace OcrService.Infrastructure.Artifacts;
 /// Each holder rewrites only its own hold file; a hold is written before the <c>closed</c> marker is
 /// checked, and the ACL sweeper closes before rechecking holds, so one side always observes the other.</summary>
 public sealed partial class FileSystemArtifactStore(ArtifactStorageOptions options, G5Contracts contracts,
-    EngineOptions? engineOptions = null) : IArtifactStore
+    EngineOptions? engineOptions = null, DocumentProcessingOptions? documentOptions = null) : IArtifactStore
 {
-    private readonly bool generalInput = engineOptions?.Profile == OcrExecutionProfile.General;
-    private readonly int maximumInputBytes = engineOptions?.Profile == OcrExecutionProfile.General
-        ? engineOptions.MaximumInputBytes : 10_485_760;
+    private readonly bool generalInput = documentOptions is not null || engineOptions?.Profile == OcrExecutionProfile.General;
+    private readonly int maximumInputBytes = documentOptions?.MaximumInputBytes ?? (engineOptions?.Profile == OcrExecutionProfile.General
+        ? engineOptions.MaximumInputBytes : 10_485_760);
     private const UnixFileMode ReadOnly = UnixFileMode.UserRead | UnixFileMode.GroupRead;
     private readonly string root = options.Root;
 

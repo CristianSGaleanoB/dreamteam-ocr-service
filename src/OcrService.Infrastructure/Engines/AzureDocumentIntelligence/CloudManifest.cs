@@ -1,0 +1,76 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using OcrService.Application.Configuration;
+using OcrService.Application.Engines;
+using OcrService.Application.Providers;
+using OcrService.Infrastructure.Contracts;
+using PaperlessAcl.Contracts;
+
+namespace OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
+
+public sealed record CloudManifest(ProviderExecutionBinding Binding)
+{
+    public static CloudManifest Load(OcrProviderOptions policy, AzureDocumentIntelligenceOptions azure,
+        DocumentProcessingOptions documents, CloudExecutionOptions execution)
+    {
+        if (!Path.IsPathFullyQualified(policy.PolicyManifestPath) || new FileInfo(policy.PolicyManifestPath) is not { Exists: true, LinkTarget: null, Length: > 0 and <= 1_048_576 })
+            throw new InvalidDataException("Cloud manifest is unavailable.");
+        var bytes = File.ReadAllBytes(policy.PolicyManifestPath);
+        var digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        if (digest != policy.PolicyManifestSha256) throw new InvalidDataException("Cloud manifest integrity mismatch.");
+        using var parsed = JsonDocument.Parse(bytes);
+        var root = parsed.RootElement;
+        if (root.GetProperty("revision").GetInt32() != 1 || root.GetProperty("provider").GetString() != OcrProviderPolicy.AzureDocumentIntelligence ||
+            root.GetProperty("api_version").GetString() != azure.ApiVersion || root.GetProperty("model_id").GetString() != azure.ModelId ||
+            root.GetProperty("resource_alias").GetString() != azure.ResourceAlias || root.GetProperty("endpoint").GetString() != azure.Endpoint ||
+            root.GetProperty("configuration_digest").GetString() != ConfigurationDigest(azure, documents, execution) ||
+            root.GetProperty("catalog_digest").GetString() != CanonicalCatalog.PinnedManifestSha256)
+            throw new InvalidDataException("Cloud manifest configuration mismatch.");
+        foreach (var assembly in new[] { typeof(CloudManifest).Assembly, typeof(OcrResult).Assembly, typeof(G5Contracts).Assembly,
+            typeof(Azure.AI.DocumentIntelligence.DocumentIntelligenceClient).Assembly })
+            if (root.GetProperty("assemblies").GetProperty(assembly.GetName().Name!).GetString() != Hash(assembly.Location))
+                throw new InvalidDataException("Cloud assembly integrity mismatch.");
+        foreach (var path in Tools(documents))
+            if (root.GetProperty("files").GetProperty(path).GetString() != Hash(path)) throw new InvalidDataException("Cloud document utility integrity mismatch.");
+        return new(new ProviderExecutionBinding(new(OcrProviderPolicy.AzureDocumentIntelligence, 1, digest, digest), azure.ResourceAlias, azure.ModelId, azure.ApiVersion));
+    }
+
+    public static string ConfigurationDigest(AzureDocumentIntelligenceOptions azure, DocumentProcessingOptions documents, CloudExecutionOptions execution) =>
+        JsonCanonicalization.Digest(JsonSerializer.Serialize(new { azure.Endpoint, azure.ResourceAlias, azure.ModelId, azure.ApiVersion,
+            azure.SubmissionTimeoutSeconds, azure.RequestTimeoutSeconds, azure.MaximumExecutionSeconds, documents,
+            execution.PricingTier, execution.MaximumSubmissionAttempts, execution.MaximumStatusCalls, execution.MaximumReadFailures,
+            execution.MaximumJsonBytes, execution.PollIntervalSeconds, execution.InitialBackoffSeconds, execution.MaximumBackoffSeconds,
+            execution.ReservationBytes, execution.MaximumInFlightOperations, execution.SubmissionIntervalSeconds, execution.ReadIntervalSeconds }));
+
+    public static byte[] Measure(AzureDocumentIntelligenceOptions azure, DocumentProcessingOptions documents, CloudExecutionOptions execution) =>
+        JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            revision = 1, provider = OcrProviderPolicy.AzureDocumentIntelligence, api_version = azure.ApiVersion,
+            model_id = azure.ModelId, resource_alias = azure.ResourceAlias, endpoint = azure.Endpoint,
+            configuration_digest = ConfigurationDigest(azure, documents, execution), catalog_digest = CanonicalCatalog.PinnedManifestSha256,
+            assemblies = new[] { typeof(CloudManifest).Assembly, typeof(OcrResult).Assembly, typeof(G5Contracts).Assembly,
+                typeof(Azure.AI.DocumentIntelligence.DocumentIntelligenceClient).Assembly }.ToDictionary(a => a.GetName().Name!, a => Hash(a.Location)),
+            files = Tools(documents).ToDictionary(p => p, Hash)
+        }, new JsonSerializerOptions { WriteIndented = true });
+
+    public static IReadOnlyList<string> Tools(DocumentProcessingOptions d)
+    {
+        List<string> files = [d.PythonExecutable, d.ProcessSessionExecutable,
+        d.PdfValidationExecutable, d.PdfTextExecutable, d.PdfRasterExecutable, d.ExtractionScript, d.ImagePreparationScript,
+        Path.Combine(Path.GetDirectoryName(d.ImagePreparationScript)!, "prepare_image.py"), d.PdfAssemblyScript,
+        Path.Combine(d.ContractsRoot, "cloud-document-requirements.txt"), Path.Combine(d.ContractsRoot, "cloud-runtime-dependencies.json")];
+        if (File.Exists(d.PdfAValidatorExecutable))
+        {
+            files.Add(d.PdfAValidatorExecutable);
+            files.Add("/opt/verapdf/verapdf");
+            files.AddRange(Directory.GetFiles("/opt/verapdf/bin", "*.jar"));
+            files.Add("/usr/bin/java");
+        }
+        return files;
+    }
+    public static string Hash(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
+}

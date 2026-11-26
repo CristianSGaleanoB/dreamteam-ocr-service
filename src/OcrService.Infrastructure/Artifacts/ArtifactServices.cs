@@ -7,6 +7,7 @@ using OcrService.Application.Configuration;
 using OcrService.Infrastructure.Contracts;
 using OcrService.Infrastructure.Diagnostics;
 using PaperlessAcl.Contracts;
+using OcrService.Infrastructure.Providers;
 
 namespace OcrService.Infrastructure.Artifacts;
 
@@ -21,6 +22,9 @@ public static class ArtifactServices
             .ValidateOnStart();
         services.AddSingleton<IArtifactStore>(provider =>
         {
+            if (ProviderServices.IsCloud(configuration))
+                return new FileSystemArtifactStore(provider.GetRequiredService<IOptions<ArtifactStorageOptions>>().Value,
+                    provider.GetRequiredService<G5Contracts>(), documentOptions: provider.GetRequiredService<IOptions<DocumentProcessingOptions>>().Value);
             var engine = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
             var contracts = new G5Contracts(CanonicalCatalog.Verify(engine.ContractsRoot), engine.ManifestSha256);
             return new FileSystemArtifactStore(provider.GetRequiredService<IOptions<ArtifactStorageOptions>>().Value, contracts, engine);
