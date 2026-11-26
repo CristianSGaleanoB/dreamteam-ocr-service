@@ -5,6 +5,8 @@
 .idea/
 .nuget/
 .env
+.local/
+ocr-env-export/
 tests/
 
 # Local environments and generated Python files are never build inputs.
