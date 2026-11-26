@@ -63,6 +63,26 @@ ocr-contracts:
       - ci-results/
     expire_in: 7 days
 
+# Engine integration tests are outside the ordinary solution. Select only offline,
+# synthetic provider components; native PostgreSQL and real Azure remain explicit gates.
+azure-offline-components:
+  stage: test
+  variables:
+    DOTNET_GENERATE_ASPNET_CERTIFICATE: "false"
+  script:
+    # The text-helper characterization uses Python's standard library only.
+    - apt-get update
+    - apt-get install -y --no-install-recommends python3
+    - !reference [.nonroot, script]
+    - mkdir -p ci-results
+    - chown -R ciuser:ciuser ci-results
+    - $AS_CI dotnet test tests/OcrService.Engine.Integration.Tests/OcrService.Engine.Integration.Tests.csproj -c Release -warnaserror -p:EnableSourceControlManagerQueries=false -p:EnableSourceLink=false --filter 'FullyQualifiedName~AzureCompositionReadinessTests|FullyQualifiedName~AzureClientConfigurationTests|FullyQualifiedName~AzureDocumentClientTests|FullyQualifiedName~AzureResultMappingTests|FullyQualifiedName~AzureRecoveryTests' --logger "trx;LogFileName=azure-offline.trx" --results-directory ci-results
+  artifacts:
+    when: always
+    paths:
+      - ci-results/
+    expire_in: 7 days
+
 docker-build:
   stage: docker
   image: docker:latest
@@ -74,3 +94,18 @@ docker-build:
   script:
     - docker run --rm alpine:3.20 wget -q -T 15 -O /dev/null https://api.nuget.org/v3/index.json && echo "nested network OK" || echo "nested network has NO internet"
     - docker build --network=host -t "ocr-service:$CI_COMMIT_SHORT_SHA" .
+
+azure-cloud-build:
+  stage: docker
+  image: docker:latest
+  services:
+    - docker:dind
+  cache: []
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+    BUILDX_GIT_INFO: "false"
+    BUILDX_GIT_CHECK_DIRTY: "false"
+    BUILDX_GIT_LABELS: "false"
+  script:
+    - docker build --network=host --provenance=false --target cloud -t "ocr-cloud:$CI_COMMIT_SHORT_SHA" .
+    - docker run --rm --network none --entrypoint /bin/sh "ocr-cloud:$CI_COMMIT_SHORT_SHA" -ec '! command -v tesseract; ! command -v ocrmypdf; test ! -d /opt/ocr; test ! -d /usr/share/tesseract-ocr; /usr/bin/qpdf --version; /opt/verapdf/verapdf --version'

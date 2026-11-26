@@ -1,5 +1,7 @@
 # OCR event contract (US019)
 
+Cloud policy addition (2026-11-24): `g5.v6.schema.json`, event version 7 and `profiles/general-document.v3.json` add a closed provider execution policy while preserving earlier assets. Cloud requires explicit trusted registration; existing default readers refuse it. Offline contract checks pass; cloud processing/deployment is not activated. See the [OCR provider implementation evidence](../specs/azure-document-intelligence/verification-plan.md#implementation-evidence-adi-01-additive-cloud-contract).
+
 ## Independent multiformat additive distribution — 2026-11-19
 
 The owner approved new G5 v5/event 6/general-document revision 2, preserving all
