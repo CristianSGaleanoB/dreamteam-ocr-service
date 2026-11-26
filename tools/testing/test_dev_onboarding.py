@@ -226,6 +226,55 @@ class OnboardingTests(unittest.TestCase):
         self.assertTrue(host.exists(), "A runtime bind input was not provisioned")
         return host
 
+    def assert_acl_trust_runtime(self, service):
+        """Exercise the actual integration entrypoint, not just bind readability."""
+        args = ["docker", "run", "--rm", "--network", "none", "--read-only",
+                "--user", "1654:1654", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,mode=1777"]
+        for mount in service["volumes"]:
+            if mount["target"] in ["/run/ocr-public", "/run/ocr-acl"]:
+                self.assertTrue(mount["read_only"])
+                args += ["--mount", f'type=bind,src={mount["source"]},dst={mount["target"]},readonly']
+        for mount in service.get("tmpfs", []):
+            args += ["--tmpfs", mount]
+        args += ["--mount", "type=bind,src="+str(Path(os.environ["SD6_OCR_TRUST_PROBE"]).resolve())+",dst=/probe,readonly"]
+        runtime = service["environment"]
+        env = {"Trust__Enabled": "true", "Probe__Party": "paperless-acl",
+               "Acl__G5__Runtime__SigningKeyFile": runtime["Acl__G5__Runtime__SigningKeyFile"]}
+        for target, source in {
+            "Environment": "Environment", "RegistryPath": "RegistryFile",
+            "RegistrySha256": "RegistryDigest", "SigningKeyPath": "SigningKeyFile",
+            "KeyId": "KeyId",
+        }.items():
+            env["Trust__"+target] = runtime["Acl__G5__Runtime__"+source]
+
+        def probe(stage=True, overrides=None):
+            invocation = args.copy()
+            entrypoint = service.get("entrypoint") if stage else None
+            if entrypoint:
+                entrypoint = [argument.replace("$$", "$") for argument in entrypoint]
+                invocation += ["--entrypoint", entrypoint[0]]
+                command = entrypoint[1:] + ["dotnet", "/probe/OcrService.Trust.Probe.dll"]
+            else:
+                invocation += ["--entrypoint", "dotnet"]
+                command = ["/probe/OcrService.Trust.Probe.dll"]
+            for key, value in dict(env, **(overrides or {})).items():
+                invocation += ["--env", key+"="+str(value)]
+            return subprocess.run(invocation+[os.environ.get("SD6_OCR_TRUST_IMAGE", "sd6-ocr-dev/ocr-service:local")]+command,
+                                  capture_output=True, text=True, timeout=30)
+
+        result = probe()
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn("PASS: G3", result.stdout)
+        result = probe(stage=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("TRUST_SIGNING_KEY", result.stdout)
+        for overrides, code in [({"Trust__RegistrySha256": "0"*64}, "TRUST_REGISTRY_DIGEST"),
+                                ({"Trust__KeyId": "unknown-key"}, "TRUST_KEY_UNKNOWN")]:
+            result = probe(overrides=overrides)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(code, result.stdout)
+
     @unittest.skipUnless(os.environ.get("SD6_OCR_TRUST_PROBE"), "Opt-in real .NET/container G3 qualification")
     def test_generated_trust_with_real_dotnet_as_runtime_uid(self):
         model = self.resolved_model("ocr-service")
@@ -544,6 +593,8 @@ class OnboardingTests(unittest.TestCase):
         self.assertFalse(model["services"]["acl"].get("ports"))
         acl = model["services"]["acl"]["environment"]
         django = model["services"]["webserver"]["environment"]
+        if os.environ.get("SD6_OCR_TRUST_PROBE"):
+            self.assert_acl_trust_runtime(model["services"]["acl"])
         for key, relative in {
             "Kestrel__Certificates__Default__Path": "inputs/acl/server.crt",
             "Kestrel__Certificates__Default__KeyPath": "inputs/acl/server.key",
