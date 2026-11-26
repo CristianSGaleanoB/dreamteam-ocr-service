@@ -15,11 +15,23 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 REPO = Path(__file__).resolve().parents[2]
-PROJECT = "sd6-ocr-dev"
 identity = hashlib.sha256(str(REPO).encode()).hexdigest()[:12]
+CLOUD = "--cloud" in sys.argv
+CLOUD_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "sd6-azure"
+CLOUD_SELECTION = CLOUD_CONFIG / ("environment-" + identity + ".json")
+state_root = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "sd6"
+cloud_state = state_root / ("ocr-cloud-" + identity)
+if CLOUD:
+    if CLOUD_SELECTION.is_file():
+        cloud_state = Path(json.loads(CLOUD_SELECTION.read_text())["state"])
+    elif (state_root / "ocr-azure-qualification/ready.json").is_file():
+        previous = state_root / "ocr-azure-qualification"
+        if json.loads((previous / "ready.json").read_text())["repository"] == str(REPO):
+            cloud_state = previous
 STATE = Path(os.environ.get("SD6_OCR_DEV_STATE", str(
-    Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
-    / "sd6" / ("ocr-" + identity)))).expanduser().resolve()
+    cloud_state if CLOUD else state_root / ("ocr-" + identity)))).expanduser().resolve()
+PROJECT = ("sd6-ocr-cloud-" + hashlib.sha256(str(STATE).encode()).hexdigest()[:12]
+           if CLOUD or (STATE / "azure.env").is_file() else "sd6-ocr-dev")
 FILES = ["compose.iam.yaml", "compose.ocr-runtime.yaml", "compose.ocr-dev.yaml"]
 SERVICES = ["postgres", "keycloak", "ocr-db", "g5-broker", "tika", "gotenberg",
             "ocr-converters", "ocr-service"]
@@ -51,9 +63,22 @@ def compose(*args):
                "--env-file", str(STATE / "ocr.env"), "--env-file", str(STATE / "iam.env")]
     if (STATE / "build/deployment-pins.env").is_file():
         command += ["--env-file", str(STATE / "build/deployment-pins.env")]
+    cloud = (STATE / "azure.env").is_file()
+    if cloud:
+        command += ["--env-file", str(STATE / "azure.env")]
+        if (STATE / "cloud-deployment.env").is_file():
+            command += ["--env-file", str(STATE / "cloud-deployment.env")]
+        if (STATE / "build/cloud-image.env").is_file():
+            command += ["--env-file", str(STATE / "build/cloud-image.env")]
+        if (STATE / "build/cloud-pins.env").is_file():
+            command += ["--env-file", str(STATE / "build/cloud-pins.env")]
     command += ["-p", PROJECT]
     for filename in FILES:
         command += ["-f", str(REPO / "docker/compose" / filename)]
+    if cloud:
+        command += ["-f", str(REPO / "docker/compose/compose.azure-ocr.yaml")]
+        if (STATE / "cloud-networks.json").is_file():
+            command += ["-f", str(STATE / "cloud-networks.json")]
     return command + list(args)
 
 
@@ -218,7 +243,7 @@ def setup():
     env_file("compose.env", dict(SD6_DEV_STATE=STATE, SD6_LOCAL_INPUT_ROOT=STATE/"inputs", SD6_LOCAL_ARTIFACT_ROOT=STATE/"artifacts",
         SD6_OCR_ENV_FILE=STATE/"ocr.env", SD6_MIGRATOR_ENV_FILE=STATE/"migrator.env",
         SD6_CONVERTER_TLS_CERT_FILE=STATE/"inputs/converters/server.crt", SD6_CONVERTER_TLS_KEY_FILE=STATE/"inputs/converters/server.key"))
-    write("connector.json", json.dumps(dict(version=1, state=str(STATE), registry_sha256=registry_digest,
+    write("connector.json", json.dumps(dict(version=1, state=str(STATE), project=PROJECT, registry_sha256=registry_digest,
           django_client_secret=credentials["django-oauth"]), indent=2)+"\n")
     manifest = {str(p.relative_to(STATE)): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in STATE.rglob("*") if p.is_file()}
@@ -254,6 +279,10 @@ def check():
         acl = run(["getfacl", "-cp", "--numeric", str(path)]).decode()
         if "group::---" not in acl.splitlines() or "other::---" not in acl.splitlines():
             raise RuntimeError("Private key group/other permissions require review")
+    for name in ["azure.env", "cloud-deployment.env", "build/cloud-image.env", "build/cloud-pins.env", "cloud-networks.json"]:
+        path = STATE / name
+        if path.exists() and (path.is_symlink() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077):
+            raise RuntimeError("Private cloud configuration ownership/permissions require review: " + name)
 
 
 def model():
@@ -270,6 +299,9 @@ def model():
 
 
 def measured_pin(config):
+    if (STATE / "azure.env").is_file():
+        import cloud_onboarding
+        return cloud_onboarding.measured_pin(sys.modules[__name__], config)
     manifest = STATE / "build/multiformat-manifest.json"
     pin = config["services"]["ocr-service"]["environment"].get("Engine__MultiformatManifestSha256", "")
     if not manifest.is_file() or hashlib.sha256(manifest.read_bytes()).hexdigest() != pin:
@@ -294,38 +326,68 @@ def claim():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["setup", "config", "build", "up", "status", "logs", "stop", "paths"])
+    parser.add_argument("action", choices=["setup", "setup-cloud", "azure-config", "config", "build", "up", "status", "logs", "stop", "paths", "project", "resume-submissions", "pause-submissions"])
+    parser.add_argument("--settings")
+    parser.add_argument("--cloud", action="store_true")
+    parser.add_argument("--image", help="Reuse an existing cloud image by immutable image ID")
     args = parser.parse_args()
+    if args.action == "setup-cloud":
+        import cloud_onboarding
+        cloud_onboarding.setup_cloud(sys.modules[__name__], args.settings)
+        return
     if args.action == "setup":
         setup(); return
     if args.action == "paths":
         print(STATE); return
+    if args.action == "project":
+        print(PROJECT); return
+    if args.action == "azure-config":
+        if not args.settings:
+            raise RuntimeError("azure-config requires --settings pointing to a nonsecret JSON settings file")
+        import cloud_onboarding
+        cloud_onboarding.configure(sys.modules[__name__], args.settings)
+        return
+    if args.action == "build":
+        check()
+        (STATE / "build").mkdir(exist_ok=True, mode=0o700)
     config = model()
     if args.action == "config":
         return
     claim()
+    if args.action in {"resume-submissions", "pause-submissions"}:
+        import cloud_onboarding
+        cloud_onboarding.submissions(sys.modules[__name__], config, args.action == "pause-submissions")
+        return
     if args.action == "build":
-        (STATE/"build").mkdir(exist_ok=True, mode=0o700)
-        docker(*compose("--profile", "migration", "build", "ocr-service", "ocr-migrate"), show=True)
-        docker("docker", "buildx", "build", "--provenance=false", "--target", "multiformat-manifests",
-               "--output", "type=local,dest="+str(STATE/"build"), "-f", str(REPO/"Dockerfile"), str(REPO), show=True)
+        if (STATE / "azure.env").is_file():
+            import cloud_onboarding
+            cloud_onboarding.prepare_image(sys.modules[__name__], args.image)
+            docker(*compose("--profile", "migration", "build", "ocr-migrate"), show=True)
+            cloud_onboarding.measure(sys.modules[__name__])
+        else:
+            if args.image:
+                raise RuntimeError("--image is only supported for cloud builds")
+            docker(*compose("--profile", "migration", "build", "ocr-service", "ocr-migrate"), show=True)
+            docker("docker", "buildx", "build", "--provenance=false", "--target", "multiformat-manifests",
+                   "--output", "type=local,dest="+str(STATE/"build"), "-f", str(REPO/"Dockerfile"), str(REPO), show=True)
         docker(*compose("pull", "postgres", "keycloak", "ocr-db", "g5-broker", "tika", "gotenberg"), show=True)
         measured_pin(model())
-        print("Build complete; measured multiformat pin exported. No stack started.")
+        print("Build complete; measured provider pin exported. No stack started.")
     elif args.action == "up":
-        if not (STATE/"build/deployment-pins.env").is_file():
+        if not (STATE/"build/deployment-pins.env").is_file() and not (STATE/"build/cloud-pins.env").is_file():
             raise RuntimeError("Run build.sh once before up.sh")
         measured_pin(config)
         with socket.socket() as probe:
             # Existing owned containers can already hold this port; Compose keeps them.
             existing = docker(*compose("ps", "-q", "keycloak")).strip()
             if not existing:
-                probe.bind(("127.0.0.1", 19443))
+                port = config["services"]["keycloak"]["ports"][0]
+                probe.bind((port.get("host_ip", "127.0.0.1"), int(port["published"])))
         docker(*compose("up", "-d", "--no-recreate", "--no-build", "--pull", "never", "--wait",
                         "postgres", "keycloak", "ocr-db", "g5-broker"), show=True)
         docker(*compose("--profile", "migration", "run", "--rm", "--no-deps", "--pull", "never", "ocr-migrate"), show=True)
         docker(*compose("up", "-d", "--no-recreate", "--no-build", "--pull", "never", "--wait", *SERVICES), show=True)
-        print("OCR stack started. Use status.sh; canonical OCR E2E requires the optional Paperless integration.")
+        print("OCR stack started. Use status.sh; signed standalone verification is independent of optional Paperless integration.")
     elif args.action == "status":
         measured_pin(config)
         docker(*compose("ps", "--all"), show=True)
@@ -336,8 +398,17 @@ def main():
             state = json.loads(docker("docker", "inspect", "--format", "{{json .State}}", cid))
             if not state["Running"] or state.get("Health", {}).get("Status", "healthy") != "healthy":
                 raise RuntimeError("Service not ready: " + name)
-        docker(*compose("exec", "-T", "ocr-service", "/opt/ocr/bin/python", "-I", "-B", "-c",
-               "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready',timeout=8).close()"))
+        if (STATE / "azure.env").is_file():
+            import cloud_onboarding
+            cloud_onboarding.validate_runtime(sys.modules[__name__])
+            try:
+                docker(*compose("exec", "-T", "ocr-service", "dotnet", "OcrService.Api.dll", "--probe-readiness"))
+            except RuntimeError:
+                print("PASS: container health; Azure readiness unavailable while paused/unverified. No Azure health request sent.")
+                return
+        else:
+            docker(*compose("exec", "-T", "ocr-service", "/opt/ocr/bin/python", "-I", "-B", "-c",
+                   "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready',timeout=8).close()"))
         print("PASS: runtime/readiness checks. OCR execution and canonical receipt application are separate E2E checks.")
     elif args.action == "logs":
         docker(*compose("logs", "--tail", "100", "ocr-service", "ocr-db", "keycloak", "ocr-converters"), show=True)
