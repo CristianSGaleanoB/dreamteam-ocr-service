@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using OcrService.Application.Artifacts;
 using OcrService.Application.Configuration;
 using PaperlessAcl.Contracts;
@@ -10,10 +11,23 @@ namespace OcrService.Application.Jobs;
 /// Only a known durable terminal commit releases this execution's I4 holds. The caller
 /// supplies admission trust, the same durably retained absolute execution deadline on every
 /// invocation, and broker ACK/recovery policy. This component does not choose the budget epoch.
-/// This component is not registered in runtime composition.</summary>
-public sealed class G5JobExecution(IJobStore jobs, G5JobEventContracts contracts, G5JobProcessor processor,
+/// </summary>
+/// <param name="jobs">Service-owned durable job boundary.</param>
+/// <param name="contracts">Validated event-contract boundary.</param>
+/// <param name="processor">Application orchestrator that turns a retained request into a terminal outcome envelope.</param>
+/// <param name="artifacts">Artifact adapter used under live request holds.</param>
+/// <param name="options">Finite delivery, retry, publication and lease-renewal limits.</param>
+/// <param name="providers">Durable provider-checkpoint boundary when cloud execution is composed.</param>
+public sealed class OcrJobExecutor(IJobStore jobs, OcrJobEventContracts contracts, OcrJobProcessor processor,
     IArtifactStore artifacts, DeliveryOptions options, IProviderExecutionStore? providers = null)
 {
+    /// <summary>Runs a leased job with renewal and artifact holds, then commits its terminal outcome and outbox before releasing eligible holds.</summary>
+    /// <remarks>Provider deferral leaves the request pending. Losing the lease cancels the linked processing scope. Uncertain cloud submissions retain their stable holds rather than authorizing local fallback.</remarks>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="outcomeEventId">Distinct terminal event identity, never the request event ID.</param>
+    /// <param name="executionDeadline">Absolute retained execution deadline; recovery must not extend it.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the fenced completion, duplicate/conflict, ownership-loss or deferral disposition.</returns>
     public async Task<CompletionDisposition> ExecuteAsync(ExecutionLease lease, Guid outcomeEventId, DateTimeOffset executionDeadline,
         CancellationToken cancellationToken = default)
     {
@@ -40,6 +54,7 @@ public sealed class G5JobExecution(IJobStore jobs, G5JobEventContracts contracts
         using var processing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lost.Token);
         using var renewal = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         OcrStorageException? renewalFailure = null;
+        // Renews execution ownership in the background and cancels processing when renewal is lost or storage fails.
         async Task Renew()
         {
             try
@@ -57,7 +72,7 @@ public sealed class G5JobExecution(IJobStore jobs, G5JobEventContracts contracts
         }
         var heartbeat = Renew();
         using var body = JsonDocument.Parse(job.RequestBody);
-        var cloud = body.RootElement.GetProperty("schema_id").GetString() == G5Contracts.CloudSchemaId;
+        var cloud = body.RootElement.GetProperty("schema_id").GetString() == OcrEventContracts.CloudSchemaId;
         var stable = lease.Job.RequestId.ToString("N") + "-" + lease.Job.Generation;
         var processingHolder = cloud ? "cloud-in-" + stable : "svc-in-" + lease.Token.ToString("N");
         var producerHolder = cloud ? "cloud-out-" + stable : "svc-out-" + lease.Token.ToString("N");
@@ -111,6 +126,9 @@ public sealed class G5JobExecution(IJobStore jobs, G5JobEventContracts contracts
         finally { await renewal.CancelAsync(); await heartbeat; }
     }
 
+    /// <summary>Releases stable cloud holds only for a bound terminal job whose provider checkpoint does not require review.</summary>
+    /// <param name="key">Exact request and generation identity.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     public async Task ReleaseTerminalCloudHoldsAsync(JobKey key, CancellationToken ct)
     {
         if (providers is null) return;
@@ -118,7 +136,7 @@ public sealed class G5JobExecution(IJobStore jobs, G5JobEventContracts contracts
         if (job is not { State: JobState.Completed, OutcomeBody: not null }) return;
         contracts.ValidateBinding(job.RequestBody, job.OutcomeBody);
         using var request = JsonDocument.Parse(job.RequestBody);
-        if (request.RootElement.GetProperty("schema_id").GetString() != G5Contracts.CloudSchemaId) return;
+        if (request.RootElement.GetProperty("schema_id").GetString() != OcrEventContracts.CloudSchemaId) return;
         var saved = await providers.ReadAsync(key, ct);
         if (saved?.RequiresReview == true) return;
         var stable = key.RequestId.ToString("N") + "-" + key.Generation;

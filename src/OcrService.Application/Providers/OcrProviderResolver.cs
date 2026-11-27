@@ -2,13 +2,21 @@ using OcrService.Application.Configuration;
 
 namespace OcrService.Application.Providers;
 
+/// <summary>Resolves request-bound policy identity against registered manifests and current execution controls.</summary>
 public sealed class OcrProviderResolver
 {
-    private readonly string provider;
+    /// <summary>Current cloud capability switch; it does not rewrite accepted provider identities.</summary>
     private readonly bool cloudEnabled;
+    /// <summary>Validated closed provider allowlist with ordinal identity comparison.</summary>
     private readonly HashSet<string> allowedProviders;
+    /// <summary>Registered immutable policies indexed by manifest digest.</summary>
     private readonly Dictionary<string, OcrProviderPolicy> policies = new(StringComparer.Ordinal);
 
+    /// <summary>Validates defaults, allowlist entries and unique policy registrations without selecting a replacement for accepted work.</summary>
+    /// <param name="options">Configured provider identity, cloud capability switch and provider allowlist.</param>
+    /// <param name="policies">Known immutable provider policies indexed by their manifest digests.</param>
+    /// <exception cref="ArgumentNullException">Required configuration or policy registrations are absent.</exception>
+    /// <exception cref="ArgumentException">Configured identities, allowlist entries or policy registrations are invalid or duplicated.</exception>
     public OcrProviderResolver(OcrProviderOptions options, IEnumerable<OcrProviderPolicy> policies)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -18,7 +26,6 @@ public sealed class OcrProviderResolver
         if (options.AllowedProviders is null)
             throw new ArgumentException("Missing OCR provider allowlist.", nameof(options));
 
-        provider = options.Provider;
         cloudEnabled = options.CloudEnabled;
         allowedProviders = new(StringComparer.Ordinal);
         foreach (var allowed in options.AllowedProviders)
@@ -30,10 +37,13 @@ public sealed class OcrProviderResolver
                 throw new ArgumentException("Invalid or duplicate OCR policy registration.", nameof(policies));
     }
 
+    /// <summary>Requires a known manifest binding and an executable allowlisted provider for new admission.</summary>
+    /// <param name="policyManifestDigest">Manifest digest recorded in the request snapshot.</param>
+    /// <returns>The unchanged immutable policy identity paired with current executability.</returns>
+    /// <exception cref="InvalidOperationException">The policy binding is unknown or its provider is not currently executable.</exception>
     public OcrProviderResolution ResolveNewRequest(string policyManifestDigest)
     {
-        if (policyManifestDigest is null || !policies.TryGetValue(policyManifestDigest, out var policy) ||
-            policy.ProviderId != provider)
+        if (policyManifestDigest is null || !policies.TryGetValue(policyManifestDigest, out var policy))
             throw new InvalidOperationException("Unknown or conflicting OCR policy binding.");
         var result = ResolveAvailability(policy);
         if (!result.IsExecutable) throw new InvalidOperationException("Selected OCR provider is disabled.");
@@ -41,6 +51,10 @@ public sealed class OcrProviderResolver
     }
 
     /// <summary>Retained identity takes precedence over current defaults; disablement only affects executability.</summary>
+    /// <param name="acceptedBinding">Immutable provider policy retained with the admitted request.</param>
+    /// <returns>The unchanged immutable policy identity paired with current executability.</returns>
+    /// <exception cref="ArgumentNullException">The retained binding is absent.</exception>
+    /// <exception cref="InvalidOperationException">The retained binding does not match a registered immutable policy.</exception>
     public OcrProviderResolution ResolveAcceptedRequest(OcrProviderPolicy acceptedBinding)
     {
         ArgumentNullException.ThrowIfNull(acceptedBinding);
@@ -49,6 +63,9 @@ public sealed class OcrProviderResolver
         return ResolveAvailability(registered);
     }
 
+    /// <summary>Computes current availability while preserving the supplied policy identity.</summary>
+    /// <param name="policy">Immutable provider identity bound to its policy-manifest digest.</param>
+    /// <returns>The unchanged immutable policy identity paired with current executability.</returns>
     private OcrProviderResolution ResolveAvailability(OcrProviderPolicy policy) => new(policy,
         !allowedProviders.Contains(policy.ProviderId) ? OcrProviderAvailability.NotAllowed :
         policy.ProviderId == OcrProviderPolicy.AzureDocumentIntelligence && !cloudEnabled ? OcrProviderAvailability.CloudDisabled :
