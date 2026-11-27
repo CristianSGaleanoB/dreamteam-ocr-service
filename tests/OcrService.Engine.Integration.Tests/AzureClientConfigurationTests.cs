@@ -8,6 +8,28 @@ namespace OcrService.Engine.Integration.Tests;
 
 public sealed class AzureClientConfigurationTests
 {
+    [Theory]
+    [InlineData("127.0.0.1", false)]
+    [InlineData("10.0.0.1", false)]
+    [InlineData("169.254.169.254", false)]
+    [InlineData("192.168.1.1", false)]
+    [InlineData("100.64.0.1", false)]
+    [InlineData("198.51.100.1", false)]
+    [InlineData("::ffff:127.0.0.1", false)]
+    [InlineData("::1", false)]
+    [InlineData("fd00::1", false)]
+    [InlineData("2001:db8::1", false)]
+    [InlineData("2001::7f00:1", false)]
+    [InlineData("2002:7f00:1::", false)]
+    [InlineData("3fff::1", false)]
+    [InlineData("8.8.8.8", true)]
+    [InlineData("2606:4700::1111", true)]
+    public void RuntimeConnectionsRejectPrivateMetadataAndTransitionAddresses(string address, bool expected)
+    {
+        var policy = typeof(AzureDocumentClient).GetMethod("IsPublic", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        Assert.Equal(expected, policy.Invoke(null, [IPAddress.Parse(address)]));
+    }
+
     [Fact]
     public async Task CreatingClientDoesNotSendRequestsOrInitializeAnOcrEngine()
     {

@@ -34,6 +34,35 @@
         "display.on.consent.screen": "false"
       },
       "protocolMappers": []
+    },
+    {
+      "name": "ocr.config.manage",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "ocr-configuration-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "ocr-service",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ocr.policy.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": []
     }
   ],
   "clients": [
@@ -63,7 +92,8 @@
       ],
       "defaultClientScopes": [],
       "optionalClientScopes": [
-        "ocr.status.read"
+        "ocr.status.read",
+        "ocr.policy.read"
       ]
     },
     {
@@ -121,7 +151,8 @@
       ],
       "defaultClientScopes": [],
       "optionalClientScopes": [
-        "ocr.dispatch"
+        "ocr.dispatch",
+        "ocr.config.manage"
       ]
     }
   ]
