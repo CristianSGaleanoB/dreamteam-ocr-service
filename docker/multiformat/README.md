@@ -18,12 +18,12 @@ Use [multiformat-compose.sh](../multiformat-compose.sh), from any working direct
 
 1. `compose.yaml`
 2. `compose.iam.yaml`
-3. `compose.local-integration.yaml`
-4. `compose.ocr-enabled.local.yaml`
-5. `compose.general-ocr.local.yaml`
-6. `compose.jpeg-enabled.local.yaml`
-7. `compose.compatibility-v4.local.yaml`
-8. `compose.multiformat.local.yaml`
+3. `compose.integration.yaml`
+4. `compose.local-ocr.yaml`
+5. `compose.general.yaml`
+6. `compose.jpeg.yaml`
+7. `compose.compatibility-v4.yaml`
+8. `compose.multiformat.yaml`
 
 Paths above are relative to `ocr-service/docker/compose/`. Compatibility v3 remains on disk; v4 supplies the current complete base-engine pin and budgets, so adding v3 to this new procedure would only add a superseded pin/mount. The old temporary profile file is replaced by the explicit profile in the last overlay. No default launcher or production selection changes.
 
