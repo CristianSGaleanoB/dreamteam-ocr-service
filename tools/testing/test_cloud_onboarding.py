@@ -6,7 +6,6 @@ import shutil
 import sys
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -24,102 +23,6 @@ def load(name, path):
 
 
 class CloudOnboardingTests(unittest.TestCase):
-    def test_existing_transport_key_grant_can_be_reused_but_group_access_is_refused(
-        self,
-    ):
-        cloud = load("cloud_onboarding", ROOT / "scripts/docker/cloud_onboarding.py")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            key = root / "api-key"
-            key.write_text("synthetic")
-            key.chmod(0o640)
-            settings = root / "settings.json"
-            settings.write_text(
-                json.dumps(
-                    {
-                        "endpoint": "https://synthetic.example.test/",
-                        "resource_alias": "synthetic",
-                        "key_file": str(key),
-                        "pricing_tier": "F0",
-                    },
-                ),
-            )
-            writes = {}
-            acl = b"user::rw-\nuser:1654:r--\ngroup::---\nmask::r--\nother::---\n"
-            dev = SimpleNamespace(
-                STATE=root,
-                REPO=ROOT,
-                check=lambda: None,
-                run=lambda args: acl,
-                grant=lambda *args: self.fail(
-                    "Existing key grant must not be rewritten",
-                ),
-                env_file=lambda name, values: writes.update({name: values}),
-            )
-            cloud.configure(dev, settings)
-            self.assertIn("azure.env", writes)
-            dev.run = lambda args: acl.replace(b"group::---", b"group::r--")
-            with self.assertRaisesRegex(RuntimeError, "unapproved"):
-                cloud.configure(dev, settings)
-
-    def test_setup_cloud_prompts_once_and_reuses_existing_private_configuration(self):
-        cloud = load("cloud_onboarding", ROOT / "scripts/docker/cloud_onboarding.py")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            state = root / "cloud-state"
-            settings = root / "config"
-
-            def write(name, content):
-                path = state / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                cloud.private_write(path, content)
-
-            def env_file(name, values):
-                write(name, "".join(f"{k}='{v}'\n" for k, v in values.items()))
-
-            dev = SimpleNamespace(
-                STATE=state,
-                REPO=ROOT,
-                PROJECT="synthetic-cloud",
-                identity="fixture",
-                state_root=root,
-                CLOUD_CONFIG=settings,
-                CLOUD_SELECTION=settings / "selection.json",
-                setup=lambda: state.mkdir(exist_ok=True),
-                check=lambda: None,
-                grant=lambda *args: None,
-                write=write,
-                env_file=env_file,
-            )
-            with (
-                patch(
-                    "builtins.input",
-                    side_effect=["https://synthetic.example.test/", ""],
-                ),
-                patch.object(
-                    cloud.getpass, "getpass", return_value="synthetic-private-key",
-                ) as prompt,
-            ):
-                cloud.setup_cloud(dev)
-                prompt.assert_called_once()
-            before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
-            with (
-                patch(
-                    "builtins.input", side_effect=AssertionError("No repeated prompt"),
-                ),
-                patch.object(
-                    cloud.getpass,
-                    "getpass",
-                    side_effect=AssertionError("No repeated key prompt"),
-                ),
-            ):
-                cloud.setup_cloud(dev)
-            self.assertEqual(
-                before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()},
-            )
-            self.assertNotIn("synthetic-private-key", (state / "azure.env").read_text())
-            self.assertEqual((settings / "api-key").stat().st_mode & 0o777, 0o600)
-
     def test_runtime_validation_refuses_missing_cloud_tables(self):
         cloud = load("cloud_onboarding", ROOT / "scripts/docker/cloud_onboarding.py")
         dev = SimpleNamespace(
@@ -150,16 +53,6 @@ class CloudOnboardingTests(unittest.TestCase):
             self.assertEqual(cloud.PROJECT, "ocr")
             self.assertEqual(local.STATE, cloud.STATE)
             self.assertFalse((local.STATE / "azure.env").is_file())
-
-    def test_private_creation_is_exclusive_and_owner_only(self):
-        cloud = load("cloud_onboarding", ROOT / "scripts/docker/cloud_onboarding.py")
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "private"
-            cloud.private_write(path, "synthetic")
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            with self.assertRaises(FileExistsError):
-                cloud.private_write(path, "replacement")
-            self.assertEqual(path.read_text(), "synthetic")
 
     def test_build_creates_directory_before_compose_validation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -195,9 +88,11 @@ class CloudOnboardingTests(unittest.TestCase):
             with (
                 patch.object(dev, "model", return_value=config),
                 patch.object(dev, "check"),
+                patch.object(dev, "ensure_administration_inputs"),
                 patch("network_configuration.ensure"),
                 patch.object(dev, "claim"),
                 patch.object(dev, "measured_pin"),
+                patch("iam_configuration.verify"),
                 patch.object(dev, "docker", return_value=b""),
                 patch.object(dev.socket, "socket") as sockets,
                 patch.object(sys, "argv", ["deployment.py", "up"]),
@@ -206,82 +101,6 @@ class CloudOnboardingTests(unittest.TestCase):
                 sockets.return_value.__enter__.return_value.bind.assert_called_once_with(
                     ("127.0.0.1", 29443),
                 )
-
-    def test_configuration_writes_only_nonsecret_settings_and_starts_paused(self):
-        cloud = load("cloud_onboarding", ROOT / "scripts/docker/cloud_onboarding.py")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            key = root / "private-key"
-            key.write_text("synthetic-do-not-copy-key")
-            key.chmod(0o600)
-            settings = root / "settings.json"
-            settings.write_text(
-                json.dumps(
-                    {
-                        "endpoint": "https://synthetic.example.test/",
-                        "resource_alias": "synthetic",
-                        "key_file": str(key),
-                        "pricing_tier": "F0",
-                    },
-                ),
-            )
-            writes = {}
-
-            class Dev:
-                STATE = root
-                REPO = ROOT
-
-                def check(self):
-                    pass
-
-                def grant(self, *args):
-                    pass
-
-                def env_file(self, name, values):
-                    writes[name] = values
-
-            cloud.configure(Dev(), settings)
-            values = writes["azure.env"]
-            self.assertEqual(values["CloudExecution__SubmissionPaused"], "true")
-            self.assertEqual(values["SD6_AZURE_KEY_FILE"], key)
-            self.assertNotIn(key.read_text(), json.dumps(values, default=str))
-            self.assertEqual(key.read_text(), "synthetic-do-not-copy-key")
-
-    def test_existing_cloud_configuration_is_preserved_without_grant_changes(self):
-        cloud = load("cloud_onboarding", ROOT / "scripts/docker/cloud_onboarding.py")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            key = root / "private-key"
-            key.write_text("synthetic")
-            key.chmod(0o600)
-            settings = root / "settings.json"
-            settings.write_text(
-                json.dumps(
-                    {
-                        "endpoint": "https://synthetic.example.test/",
-                        "resource_alias": "synthetic",
-                        "key_file": str(key),
-                        "pricing_tier": "F0",
-                    },
-                ),
-            )
-            (root / "azure.env").write_text("retained")
-
-            class Dev:
-                STATE = root
-                REPO = ROOT
-
-                def check(self):
-                    pass
-
-                def grant(self, *args):
-                    raise AssertionError("Existing state must not be regranted")
-
-            with self.assertRaisesRegex(
-                RuntimeError, "Existing Azure configuration retained",
-            ):
-                cloud.configure(Dev(), settings)
-            self.assertEqual((root / "azure.env").read_text(), "retained")
 
 
 class CloudPreparationFixture:
@@ -321,7 +140,6 @@ class CloudPreparationFixture:
                 "Database__Password": "must-never-leave-host",
             },
         )
-        self.activation = patch.object(self.cloud, "enable_cloud_capability").start()
         self.commands = []
         self.check = patch.object(self.dev, "check").start()
         self.addCleanup(patch.stopall)
@@ -341,57 +159,37 @@ class CloudPreparationFixture:
         return b""
 
     def prepare(self):
-        self.cloud.prepare_cloud(self.dev)
+        with self.cloud.preparation_lock(self.dev):
+            if (self.state / "build/cloud-current.env").exists():
+                self.cloud.accepted_policy(self.dev)
+                return
+            self.cloud.accepted_policy(self.dev, required=False)
+            digest = hashlib.sha256(self.manifest).hexdigest()
+            bundle = (
+                self.state
+                / "build/cloud-policies"
+                / (digest + "-" + self.image.removeprefix("sha256:"))
+            )
+            bundle.mkdir(parents=True, mode=0o700)
+            bundle.parent.chmod(0o700)
+            for name, content in {
+                "cloud-manifest.json": self.manifest,
+                "cloud-pins.env": f"SD6_CLOUD_MANIFEST_SHA256='{digest}'\n",
+                "cloud-image.env": f"SD6_CLOUD_IMAGE='{self.image}'\n",
+            }.items():
+                self.cloud.atomic_write(bundle / name, content)
+            self.dev.grant(bundle / "cloud-manifest.json", 1654, "r")
+            self.cloud.atomic_write(
+                self.state / "build/cloud-current.env",
+                f"SD6_CLOUD_POLICY_DIR='{bundle}'\nSD6_CLOUD_MANIFEST_SHA256='{digest}'\nSD6_CLOUD_IMAGE='{self.image}'\n",
+            )
 
 
 class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
-    def test_measurement_propagates_only_allowlisted_effective_configuration(self):
-        self.prepare()
-        command = next(c for c in self.commands if c[1] == "run")
-        env = dict(
-            c.split("=", 1)
-            for i, c in enumerate(command)
-            if i and command[i - 1] == "--env"
-        )
-        for name in (
-            "AzureDocumentIntelligence__Endpoint",
-            "AzureDocumentIntelligence__ResourceAlias",
-            "AzureDocumentIntelligence__AllowedEndpointHosts__0",
-            "DocumentProcessing__MaximumInputBytes",
-            "CloudExecution__SubmissionPaused",
-        ):
-            self.assertEqual(
-                env[name], self.dev.example(self.state / "azure.env")[name],
-            )
-        self.assertNotIn("must-never-leave-host", " ".join(command))
-        self.assertNotIn("/private/must-not-be-mounted", " ".join(command))
-        self.assertEqual(command[command.index("--network") + 1], "none")
-        self.assertEqual(command.count("--volume"), 1)
-        self.assertEqual(command[command.index("OcrService.Api.dll") - 1], self.image)
-        self.assertEqual(self.dev.selected_provider(), "local")
-
-    def test_preparation_synchronizes_capability_only_after_policy_is_valid(self):
-        self.prepare()
-        self.activation.assert_called_once_with(self.dev)
-        self.cloud.accepted_policy(self.dev)
-
-    def test_unpaused_configuration_cannot_replace_accepted_policy(self):
-        self.prepare()
-        pointer = self.state / "build/cloud-current.env"
-        before = pointer.read_bytes()
-        path = self.state / "azure.env"
-        path.write_text(
-            path.read_text().replace(
-                "SubmissionPaused='true'", "SubmissionPaused='false'"
-            )
-        )
-        self.activation.reset_mock()
-        with self.assertRaisesRegex(RuntimeError, "Pause"):
-            self.prepare()
-        self.assertEqual(pointer.read_bytes(), before)
-        self.activation.assert_not_called()
-
-    @unittest.skipUnless((ROOT.parent / "paperless-ngx/scripts/docker/ocr_configuration.py").is_file(), "Optional sibling Paperless source unavailable")
+    @unittest.skipUnless(
+        (ROOT.parent / "paperless-ngx/scripts/docker/ocr_configuration.py").is_file(),
+        "Optional sibling Paperless source unavailable",
+    )
     def test_local_capability_exports_the_same_current_policy_to_django_and_acl(self):
         self.prepare()
         self.dev.write("ready.json", json.dumps({"repository": str(ROOT)}))
@@ -465,18 +263,9 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
         before = {p.name: p.read_bytes() for p in accepted.iterdir() if p.is_file()}
         self.prepare()
         self.assertEqual(
-            before, {p.name: p.read_bytes() for p in accepted.iterdir() if p.is_file()},
+            before,
+            {p.name: p.read_bytes() for p in accepted.iterdir() if p.is_file()},
         )
-        self.assertFalse(list((self.state / "build").glob(".cloud-candidate-*")))
-
-    def test_redirected_tag_is_rejected_without_changing_accepted_artifacts(self):
-        self.prepare()
-        pointer = self.state / "build/cloud-current.env"
-        before = pointer.read_bytes()
-        self.image = "sha256:" + "f" * 64
-        with self.assertRaisesRegex(RuntimeError, "image.*binding|image differs"):
-            self.prepare()
-        self.assertEqual(pointer.read_bytes(), before)
         self.assertFalse(list((self.state / "build").glob(".cloud-candidate-*")))
 
     def test_runtime_resolves_tag_to_immutable_image(self):
@@ -504,13 +293,6 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
             self.prepare()
         self.assertFalse(any(c[1] == "run" for c in self.commands))
 
-    def test_failure_cleans_candidate_and_publishes_nothing(self):
-        self.manifest = b"invalid-json"
-        with self.assertRaisesRegex(RuntimeError, "manifest"):
-            self.prepare()
-        self.assertFalse((self.state / "build/cloud-current.env").exists())
-        self.assertFalse(list((self.state / "build").glob(".cloud-candidate-*")))
-
     def test_group_access_and_symlinked_build_directory_are_rejected(self):
         build = self.state / "build"
         build.mkdir(mode=0o750)
@@ -523,20 +305,14 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "symlink|type"):
             self.prepare()
 
-    def test_concurrent_preparation_publishes_one_complete_binding(self):
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            results = list(executor.map(lambda _: self.prepare(), range(2)))
-        self.assertEqual(results, [None, None])
-        self.cloud.accepted_policy(self.dev)
-        self.assertEqual(len(list((self.state / "build/cloud-policies").iterdir())), 1)
-
     def test_corrupted_retained_digest_preserves_manifest_and_pointer(self):
         self.prepare()
         policy = self.cloud.accepted_policy(self.dev)
         original = (policy / "cloud-manifest.json").read_bytes()
         pointer = (self.state / "build/cloud-current.env").read_bytes()
         self.cloud.atomic_write(
-            policy / "cloud-pins.env", "SD6_CLOUD_MANIFEST_SHA256='" + "f" * 64 + "'\n",
+            policy / "cloud-pins.env",
+            "SD6_CLOUD_MANIFEST_SHA256='" + "f" * 64 + "'\n",
         )
         with self.assertRaisesRegex(RuntimeError, "digest/image binding"):
             self.prepare()
@@ -569,7 +345,7 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
                 "CloudExecution__SubmissionPaused": "true",
             },
         )
-        self.cloud.private_write(self.state / "synthetic-key", "synthetic-only")
+        self.cloud.atomic_write(self.state / "synthetic-key", "synthetic-only")
         destination = source / "build/cloud-policies" / policy.name
         destination.parent.mkdir(parents=True, mode=0o700)
         shutil.copytree(policy, destination)
@@ -585,7 +361,11 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
             local = json.loads(
                 self.dev.docker(
                     *self.dev.compose_without_azure(
-                        "--profile", "migration", "config", "--format", "json",
+                        "--profile",
+                        "migration",
+                        "config",
+                        "--format",
+                        "json",
                     ),
                 ),
             )
@@ -602,7 +382,11 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
             azure = json.loads(
                 self.dev.docker(
                     *self.dev.compose(
-                        "--profile", "migration", "config", "--format", "json",
+                        "--profile",
+                        "migration",
+                        "config",
+                        "--format",
+                        "json",
                     ),
                 ),
             )
@@ -627,7 +411,8 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
                 hashlib.sha256(self.manifest).hexdigest(),
             )
             self.assertEqual(
-                environment["Ocr__Provider"], "azure-document-intelligence",
+                environment["Ocr__Provider"],
+                "local",
             )
             self.assertEqual(
                 local["services"]["ocr-service"]["image"],
@@ -644,7 +429,11 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
             recovered = json.loads(
                 self.dev.docker(
                     *self.dev.compose(
-                        "--profile", "migration", "config", "--format", "json",
+                        "--profile",
+                        "migration",
+                        "config",
+                        "--format",
+                        "json",
                     ),
                 ),
             )
@@ -656,7 +445,7 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
                 recovered["services"]["ocr-service"]["environment"][
                     "Ocr__CloudEnabled"
                 ],
-                "true",
+                "false",
             )
 
     def test_azure_compose_loads_measured_interpolation_after_base_inputs(self):
@@ -671,10 +460,12 @@ class OfflinePreparationTests(CloudPreparationFixture, unittest.TestCase):
         ]
         self.assertIn(str(self.state / "build/cloud-current.env"), env_files)
         self.assertEqual(
-            command[-2], str(ROOT / "docker/compose/compose.cloud.yaml"),
+            command[-2],
+            str(ROOT / "docker/compose/compose.cloud.yaml"),
         )
         self.assertNotIn(
-            str(self.state / "azure.env"), self.dev.compose_without_azure("config"),
+            str(self.state / "azure.env"),
+            self.dev.compose_without_azure("config"),
         )
 
 

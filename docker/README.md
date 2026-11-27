@@ -115,10 +115,11 @@ From this repository, after prerequisites in the main README:
 Each command must succeed before the next. Build and start remain separate. Setup
 uses private state outside the source tree, generates protected inputs and preserves
 existing state. Stop retains containers, volumes, networks and private inputs.
-See the [main README](../README.md#optional-azure-configuration-and-offline-preparation)
-for optional Cloud preparation, paused submissions and provider recovery. Do not
-submit to Azure merely to verify this layout. For optional Paperless integration,
-finish OCR preparation, then follow the Paperless runbook below.
+See the [main README](../README.md#optional-azure-cloud-ocr) for UI-driven Azure
+configuration and explicit submission authorization. Normal Local onboarding needs
+no Azure credentials or policy. For optional Paperless integration, finish Local
+onboarding, then follow the Paperless runbook below. Existing realms need the
+[configuration scope migration](keycloak/README.md#azure-administration-scope-migration).
 
 The earlier v4 build blocker is resolved with an exact frozen build artifact and a
 scoped AST gate against the documented source; see [its maintenance policy](compatibility/README.md).
@@ -533,3 +534,81 @@ OCR continues to use its unchanged, digest-pinned `contracts/catalog/` and
 [deployment verification record](../../paperless-ngx/docker/contract-deployment-verification.md)
 in the paired Paperless checkout. The normal standalone onboarding commands are
 unchanged.
+
+## UI-driven Azure configuration and upgrades
+
+Use the existing Paperless Remote OCR fields and explicit Cloud authorization.
+The application control plane uses authenticated HTTPS; OCR events remain unchanged.
+Local is the default without Azure credentials. No terminal Azure provisioning,
+manual policy generation or provider activation is required on a fresh installation.
+
+OCR Service encrypts Azure versions in its own PostgreSQL database. Its automatically
+created Data Protection keys persist in the private `azure-keyring` volume mounted
+at `/var/ocr-secrets`. Back up and restore that volume together with the OCR database.
+Host/root access to both permits decryption; this is local deployment secret storage,
+not an external KMS. Losing the key ring makes retained credentials unrecoverable.
+Never publish it, put it in images, or remove it as cleanup.
+
+Normal `up.sh` verifies the new IAM scopes before recreating applications. Fresh
+realms import them automatically; existing realms use the additive
+[operator IAM upgrade](keycloak/README.md#azure-administration-scope-migration).
+It requires a separate administrator token, not new Azure terminal provisioning.
+No runtime identity receives realm-management permissions.
+
+The explicit OCR migrator applies checksum-verified migration **005**, adding the
+service-owned encrypted policies, active revision and idempotency records. Existing
+jobs and earlier migration digests remain unchanged. Integrated Paperless startup
+applies Django **0017**, which adds non-secret accepted-configuration metadata.
+Neither migration was applied to the active environment during this task.
+
+Historical `azure.env`, key files and measured policy mounts are compatibility inputs
+only. Fresh startup requires none of them. Existing mounted policy/key material is
+imported encrypted once; it cannot replace a UI-managed revision or authorize new
+submissions. Files and historical policy evidence are never deleted automatically.
+New admission uses the active authorized policy; admitted jobs retain their own
+immutable policy/credential version. Application-image updates refuse unfinished,
+unpublished or review-held work. Drain or resolve it on its original trusted image.
+
+Administrative retry records contain an encrypted request fingerprint, not another
+copy of the API key. An inactive credential value is erased only after the configured
+checkpoint terminal-retention period and when no unfinished, recently completed,
+unpublished or review-held job needs it. Immutable policy evidence stays available.
+A periodic sweep performs this independently of configuration saves. Backups retain
+their own security/retention obligations. Local selection retains the active encrypted
+credentials; switching back requires explicit authorization.
+
+### Focused verification of the UI configuration change
+
+Observed on November 27, 2026, using synthetic credentials and isolated fixtures:
+
+- OCR solution and ACL solution: compiled, zero warnings/errors.
+- Angular application: `ngc -p tsconfig.app.json --rootDir src`; configuration component
+  and service: 15 tests passed.
+- Django configuration API and credential tests: 50 tests and ten subtests passed;
+  migration consistency: no changes detected. A separate transport regression checks
+  configuration/policy scopes and correlation headers. Combined final API/transport and
+  Python contract-parity run: 868 tests and 12 subtests passed. G5 .NET contracts: 986 passed.
+- Configuration and General routing, including UI Local overriding a historical Azure
+  environment setting: 45 tests and two subtests passed; legacy resolution preserved.
+- OCR administration JWT and provider composition: 31 tests passed; ACL configuration
+  transport/permission and connector authentication: 29 passed. One additional runtime
+  dependency-injection test passed without Azure credentials or a static Cloud policy.
+- PostgreSQL migration, encryption, recreation, rotation, revisions, idempotency,
+  retention, historical imports and durable execution tests: 36 passed in an isolated temporary server.
+- Azure SDK/recovery/preparation/SSRF regressions: 108 passed with offline HTTP fixtures.
+- Existing provisioning fixtures: 13 Cloud onboarding and 16 provider-selection tests
+  passed; 25 general onboarding tests passed, one existing opt-in container test skipped.
+- IAM upgrade: five isolated fixtures passed. No active realm was changed.
+
+Initial checks exposed the UI retry/authorization defects, dynamic-form compiler
+typing, duplicate measured utility paths, stale migration inventory and configuration
+response expectations; the affected checks passed after
+correction. Sandbox socket/ACL restrictions required approved execution outside the
+sandbox. Native compiler checking used an explicit TypeScript 6 root directory;
+frontend dependencies were installed from the unchanged lockfile.
+
+These are component/offline boundary checks, not an integrated Docker or real Azure
+E2E claim. Updated-image deployment, real Azure E2E and post-publication fresh-clone
+verification remain **NOT RUN**. Existing runtime and the separate verification
+workspace were preserved. Critical review of authentication, authorization, encrypted
+storage, SSRF filtering, credential retention and IAM upgrade remains a human gate.
