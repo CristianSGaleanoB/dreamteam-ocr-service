@@ -1,0 +1,11 @@
+{
+  "verapdf": {
+    "version": "1.30.4",
+    "url": "https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.4-installer.zip",
+    "sha256": "04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23",
+    "license": "MPL-2.0 (dual GPL-3.0-or-later alternative)",
+    "official_license": "https://docs.verapdf.org/develop/",
+    "signing_fingerprint": "13DD102B4DD69354D12DE5A83184863278B17FE7",
+    "signature_verified": "2026-11-25"
+  }
+}

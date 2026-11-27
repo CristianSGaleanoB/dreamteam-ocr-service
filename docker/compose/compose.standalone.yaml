@@ -1,0 +1,131 @@
+# Independent OCR worker, IAM and converters. No Paperless paths or services.
+# Load after compose.iam.yaml and compose.runtime.yaml.
+name: ocr
+x-runtime-labels: &runtime-labels
+  com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+  com.sd6.use: local-runtime
+services:
+  ocr-service:
+    labels: *runtime-labels
+    extends: {file: compose.multiformat.yaml, service: ocr-service}
+    image: ${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/ocr-service:local
+    ports: !override []
+    # The host's named-user ACL is a transport grant: its POSIX mode mask is
+    # 0640, which G3 correctly rejects as a signing-key mode. Stage the same
+    # bytes as the non-root owner on private, ephemeral storage; retain the
+    # read-only inputs and the application's strict owner-only validation.
+    user: '1654:1654'
+    tmpfs:
+      - /run/ocr-signing:rw,noexec,nosuid,nodev,uid=1654,gid=1654,mode=0700,size=64k
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        key_dir=$$(mktemp -d /run/ocr-signing/key.XXXXXXXXXX)
+        cat /run/ocr-worker/event-signing.pem > "$$key_dir/event-signing.pem"
+        export Trust__SigningKeyPath="$$key_dir/event-signing.pem"
+        exec "$$@"
+      - --
+    command: [dotnet, OcrService.Api.dll]
+    environment:
+      G5__Enabled: 'true'
+      G5__AuthoritativeEnabled: 'true'
+      G5__IntakeEnabled: 'true'
+      Broker__Enabled: 'true'
+      Trust__Enabled: 'true'
+      Artifacts__Enabled: 'true'
+      Engine__Profile: General
+      AzureAdministration__Enabled: 'true'
+      Ocr__AllowedProviders__0: local
+      Ocr__AllowedProviders__1: azure-document-intelligence
+      AzureAdministration__KeyRingPath: /var/ocr-secrets
+      Diagnostics__Enabled: 'true'
+      AzureDocumentIntelligence__SubmissionTimeoutSeconds: '15'
+      AzureDocumentIntelligence__RequestTimeoutSeconds: '15'
+      AzureDocumentIntelligence__MaximumExecutionSeconds: '120'
+      ASPNETCORE_URLS: http://+:8080;https://+:8443
+      Kestrel__Certificates__Default__Path: /run/ocr-worker/server.crt
+      Kestrel__Certificates__Default__KeyPath: /run/ocr-worker/server.key
+      DocumentProcessing__MaximumInputBytes: '20971520'
+      DocumentProcessing__MaximumTextBytes: '2097152'
+      DocumentProcessing__MaximumDecodedPixels: '25000000'
+      DocumentProcessing__ContractsRoot: /app/contracts
+      DocumentProcessing__ExtractionScript: /app/Engines/process_multiformat.py
+      DocumentProcessing__ImagePreparationScript: /app/Engines/prepare_multiformat.py
+      DocumentProcessing__PdfAssemblyScript: /app/cloud_pdf.py
+      DocumentProcessing__TikaEndpoint: https://ocr-converters:8443/tika/
+      DocumentProcessing__GotenbergEndpoint: https://ocr-converters:8443/gotenberg/
+      Engine__PreparationExecutable: /opt/ocr/bin/python
+      Engine__PreparationScript: /app/Engines/prepare_image.py
+      Engine__ManifestPath: /app/contracts/engine-manifest-image.compatibility-v4.json
+      Engine__ManifestSha256: e45d77e84c09faf22fea6d79533451a375922ea1ddb3833f989ec963ecfb320e
+    volumes:
+      - azure-keyring:/var/ocr-secrets
+      - ../manifests/engine-manifest-image.compatibility-v4.json:/app/contracts/engine-manifest-image.compatibility-v4.json:ro
+  ocr-db:
+    labels: *runtime-labels
+    # PostgreSQL enforces key ownership. Copy only this new development key;
+    # preserve the image's original entrypoint and first-volume initialization.
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - 'install -o postgres -g postgres -m 600 /run/ocr-postgres/server.key /tmp/ocr-server.key; exec /usr/local/bin/docker-entrypoint.sh "$$@"'
+      - --
+  g5-broker:
+    labels: *runtime-labels
+    init: true
+    tmpfs:
+      - /run/ocr-broker:rw,noexec,nosuid,nodev,mode=0700,size=64k
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        cp /run/ocr-valkey/server.key /run/ocr-broker/server.key
+        awk -v request="$$SD6_POLICY_REQUEST_STREAM" -f /run/broker-policy-acl.awk /run/ocr-valkey/users.acl > /run/ocr-broker/users.acl
+        chown valkey:valkey /run/ocr-broker /run/ocr-broker/server.key /run/ocr-broker/users.acl
+        chmod 600 /run/ocr-broker/server.key /run/ocr-broker/users.acl
+        exec /usr/local/bin/docker-entrypoint.sh "$$@" --tls-key-file /run/ocr-broker/server.key --aclfile /run/ocr-broker/users.acl
+      - --
+    environment:
+      SD6_POLICY_REQUEST_STREAM: ${Broker__RequestStream:?Request stream required}
+    volumes:
+      - type: bind
+        source: ../broker-policy-acl.awk
+        target: /run/broker-policy-acl.awk
+        read_only: true
+        bind: {create_host_path: false}
+  ocr-migrate:
+    labels: *runtime-labels
+    image: ${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/migrate:local
+  postgres:
+    labels: *runtime-labels
+    networks: !override [iam-database]
+  keycloak:
+    labels: *runtime-labels
+    networks: !override [iam, iam-database]
+    ports: !override ['127.0.0.1:${SD6_IAM_PORT:-19443}:18443']
+  tika:
+    labels: *runtime-labels
+    extends: {file: compose.multiformat.yaml, service: tika}
+  gotenberg:
+    labels: *runtime-labels
+    extends: {file: compose.multiformat.yaml, service: gotenberg}
+  ocr-converters:
+    labels: *runtime-labels
+    extends: {file: compose.multiformat.yaml, service: ocr-converters}
+    image: ${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/ocr-service:local
+networks:
+  iam: {labels: *runtime-labels}
+  g5: {internal: true, labels: *runtime-labels}
+  ocr-database: {internal: true, labels: *runtime-labels}
+  iam-database: {internal: true, labels: *runtime-labels}
+  conversion: {internal: true, labels: *runtime-labels}
+  tika-conversion: {internal: true, labels: *runtime-labels}
+  gotenberg-conversion: {internal: true, labels: *runtime-labels}
+volumes:
+  ocr-database: {labels: *runtime-labels}
+  g5-broker-data: {labels: *runtime-labels}
+  iam-data: {labels: *runtime-labels}
+  azure-keyring: {labels: *runtime-labels}

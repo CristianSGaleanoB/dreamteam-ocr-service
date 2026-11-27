@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,8 +16,8 @@ public sealed partial class CanonicalCatalogTests
     {
         var catalog = CanonicalCatalog.Verify(VendoredContracts);
         var contracts = CanonicalCatalog.LoadEventContracts(VendoredContracts);
-        using var g5Vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors", "g5.v2.json")));
-        var g5 = new G5Contracts(catalog, g5Vectors.RootElement.GetProperty("engine_digest").GetString()!);
+        using var ocrVectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors", "g5.v2.json")));
+        var ocrContracts = new OcrEventContracts(catalog, ocrVectors.RootElement.GetProperty("engine_digest").GetString()!);
         using var eventVectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors", "events.v1.json")));
 
         var produced = new List<(string Id, string Canonical)>();
@@ -27,11 +28,11 @@ public sealed partial class CanonicalCatalogTests
             produced.Add((vector.GetProperty("id").GetString()!, canonical));
         }
 
-        foreach (var vector in g5Vectors.RootElement.GetProperty("cases").EnumerateArray()
+        foreach (var vector in ocrVectors.RootElement.GetProperty("cases").EnumerateArray()
             .Where(vector => vector.GetProperty("operation").GetString() == "read" && vector.GetProperty("valid").GetBoolean()))
         {
-            var canonical = g5.Read(vector.GetProperty("raw").GetString()!);
-            Assert.Equal(canonical, g5.Read(canonical));
+            var canonical = ocrContracts.Read(vector.GetProperty("raw").GetString()!);
+            Assert.Equal(canonical, ocrContracts.Read(canonical));
             produced.Add((vector.GetProperty("id").GetString()!, canonical));
         }
 

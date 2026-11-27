@@ -1,3 +1,10 @@
+"""Prepare bounded multiframe raster renditions for the independent local engine.
+
+JPEG delegates to the retained single-image helper. Other supported images are
+converted frame by frame and accompanied by a frame-count report. The .NET caller
+owns deadlines, process cleanup and artifact publication.
+"""
+
 import json
 import math
 import runpy
@@ -7,6 +14,17 @@ from pathlib import Path
 
 
 def prepare(arguments):
+    """Validate supported image format, aggregate decoded pixels and frame count before conversion.
+
+    Writes one private PDF and a JSON frame report. Off may invoke the retained
+    best-effort stamping helper; the caller still owns output qualification.
+
+    Args:
+        arguments: Fixed CLI arguments supplied by the .NET utility adapter.
+
+    Returns:
+        Zero on successful PDF/report creation; a classified numeric rejection for checked limits.
+    """
     import img2pdf
     import pillow_heif
     from PIL import Image
@@ -91,12 +109,25 @@ def prepare(arguments):
         with Path(output).open("xb") as target:
 
             class BoundedOutput:
+                """Bound generated PDF bytes before they reach the exclusive output file."""
                 def write(self, data):
+                    """Reject a conversion write exceeding the finite output bound.
+
+                    Args:
+                        data: Bytes requested by the PDF writer.
+
+                    Returns:
+                        Number of bytes accepted by the underlying file or memory buffer.
+
+                    Raises:
+                        ValueError: The write would exceed the configured output byte limit.
+                    """
                     if target.tell() + len(data) > maximum_output:
                         raise ValueError("OUTPUT_LIMIT")
                     return target.write(data)
 
                 def tell(self):
+                    """Return the current conversion-output file offset."""
                     return target.tell()
 
             img2pdf.convert(

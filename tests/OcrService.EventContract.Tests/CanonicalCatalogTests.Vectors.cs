@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -44,12 +45,12 @@ public sealed partial class CanonicalCatalogTests
     }
 
     [Theory]
-    [MemberData(nameof(G5Vectors))]
-    public void G5_contracts_accept_and_reject_the_canonical_g5_vectors(string id, string vector, bool valid)
+    [MemberData(nameof(OcrVectors))]
+    public void Ocr_contracts_accept_and_reject_the_canonical_g5_vectors(string id, string vector, bool valid)
     {
         var catalog = CanonicalCatalog.Verify(VendoredContracts);
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors", "g5.v2.json")));
-        var contracts = new G5Contracts(catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!);
+        var contracts = new OcrEventContracts(catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!);
         using var document = JsonDocument.Parse(vector);
         var value = document.RootElement;
 
@@ -98,7 +99,7 @@ public sealed partial class CanonicalCatalogTests
         return data;
     }
 
-    public static TheoryData<string, string, bool> G5Vectors()
+    public static TheoryData<string, string, bool> OcrVectors()
     {
         var data = new TheoryData<string, string, bool>();
         foreach (var vector in VectorCases("g5.v2.json"))

@@ -5,16 +5,34 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Infrastructure.Persistence;
 
+/// <summary>Stores immutable requests, execution leases and terminal outcomes in service-owned PostgreSQL tables.</summary>
+/// <remarks>The job state records service processing only. The immutable request snapshot preserves the requested provider; migration 004 projects that binding through job_providers. Cloud execution separately retains its concrete policy/resource/model/API in provider_executions. Neither record proves canonical Django application.</remarks>
 public sealed class PostgresJobStore : IJobStore
 {
+    /// <summary>Shared service-owned connection/transaction boundary.</summary>
     private readonly PostgresDatabase database;
+    /// <summary>Selected event-version validator used for identity and immutable fingerprints.</summary>
     private readonly IJobEventContracts contracts;
+    public bool RuntimeCloudAdministration { private get; init; }
+    /// <summary>Binds the job store to the database and selected contracts; EventContracts overloads retain the synthetic lane.</summary>
+    /// <param name="options">PostgreSQL connection, transaction, pool and lease settings.</param>
+    /// <param name="contracts">Validated event-contract boundary.</param>
     public PostgresJobStore(DatabaseOptions options, EventContracts contracts) : this(new PostgresDatabase(options), contracts) { }
+    /// <summary>Binds the job store to the database and selected contracts; EventContracts overloads retain the synthetic lane.</summary>
+    /// <param name="database">Service-owned PostgreSQL connection and transaction boundary.</param>
+    /// <param name="contracts">Validated event-contract boundary.</param>
     public PostgresJobStore(PostgresDatabase database, EventContracts contracts)
         : this(database, new SyntheticJobEventContracts(contracts)) { }
+    /// <summary>Binds the job store to the database and selected contracts; EventContracts overloads retain the synthetic lane.</summary>
+    /// <param name="database">Service-owned PostgreSQL connection and transaction boundary.</param>
+    /// <param name="contracts">Validated event-contract boundary.</param>
     public PostgresJobStore(PostgresDatabase database, IJobEventContracts contracts)
     { this.database = database; this.contracts = contracts; }
 
+    /// <summary>Registers event identity and inserts or compares the immutable request within one transaction.</summary>
+    /// <param name="requestBody">Retained canonical request envelope.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the admitted or matching retained job, or an explicit identity conflict.</returns>
     public async Task<AdmissionResult> AdmitAsync(string requestBody, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -25,6 +43,19 @@ public sealed class PostgresJobStore : IJobStore
         {
             return await database.WriteAsync(async (connection, transaction, ct) =>
             {
+                if (RuntimeCloudAdministration && request.Provider == "azure-document-intelligence")
+                {
+                    await using (var gate = PostgresDatabase.Command(connection, transaction,
+                        "SELECT pg_advisory_xact_lock(1966656837)")) await gate.ExecuteNonQueryAsync(ct);
+                    if (await Read(connection, transaction, key, ct) is null)
+                    {
+                        using var body = System.Text.Json.JsonDocument.Parse(requestBody);
+                        var digest = body.RootElement.GetProperty("snapshot").GetProperty("execution_policy").GetProperty("manifest_digest").GetString()!;
+                        await using var accepted = PostgresDatabase.Command(connection, transaction,
+                            "SELECT authorized AND policy_digest=@digest FROM ocr_service.azure_configuration WHERE singleton", ("digest", digest));
+                        if (await accepted.ExecuteScalarAsync(ct) is not true) throw new IdentityConflict();
+                    }
+                }
                 if (!await RegisterEvent(connection, transaction, request, fingerprint, ct)) throw new IdentityConflict();
                 await using var insert = PostgresDatabase.Command(connection, transaction, """
                     INSERT INTO ocr_service.jobs(request_id,generation,request_body,fingerprint)
@@ -39,12 +70,21 @@ public sealed class PostgresJobStore : IJobStore
         catch (IdentityConflict) { return new(AdmissionDisposition.Conflict, null); }
     }
 
+    /// <summary>Reads the exact request generation without taking an execution lease.</summary>
+    /// <param name="key">Exact durable request identifier and attempt generation.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the retained exact-generation job, or null when absent.</returns>
     public Task<JobSnapshot?> ReadAsync(JobKey key, CancellationToken cancellationToken = default)
     {
         ValidateKey(key);
         return database.ReadAsync((connection, ct) => Read(connection, null, key, ct), cancellationToken);
     }
 
+    /// <summary>Uses row locking with SKIP LOCKED to acquire pending or expired work and increment its revision.</summary>
+    /// <param name="key">Exact durable request identifier and attempt generation.</param>
+    /// <param name="owner">Execution owner identity requesting the lease.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the live acquired/renewed lease, or null when this caller does not own execution.</returns>
     public Task<ExecutionLease?> TryAcquireAsync(JobKey key, string owner, CancellationToken cancellationToken = default)
     {
         ValidateKey(key);
@@ -69,6 +109,10 @@ public sealed class PostgresJobStore : IJobStore
         }, cancellationToken);
     }
 
+    /// <summary>Extends only a still-live matching token/owner lease using database time.</summary>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the live acquired/renewed lease, or null when this caller does not own execution.</returns>
     public Task<ExecutionLease?> RenewAsync(ExecutionLease lease, CancellationToken cancellationToken = default)
     {
         ValidateKey(lease.Job);
@@ -87,6 +131,11 @@ public sealed class PostgresJobStore : IJobStore
         }, cancellationToken);
     }
 
+    /// <summary>Checks live ownership and request binding, then commits the terminal job and one immutable outbox row atomically.</summary>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="outcomeBody">Retained terminal envelope whose binding is verified before use.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the fenced completion, duplicate/conflict, ownership-loss or deferral disposition.</returns>
     public async Task<CompletionDisposition> CompleteAsync(ExecutionLease lease, string outcomeBody, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -129,6 +178,13 @@ public sealed class PostgresJobStore : IJobStore
         catch (LostLease) { return CompletionDisposition.LeaseLost; }
     }
 
+    /// <summary>Registers a global event fingerprint and rejects reuse of its ID with different content.</summary>
+    /// <param name="connection">Open PostgreSQL connection owned by the enclosing operation.</param>
+    /// <param name="transaction">Caller-owned transaction containing the related state changes.</param>
+    /// <param name="value">Validated immutable event identity and canonical fingerprint.</param>
+    /// <param name="fingerprint">Canonical envelope digest used to detect identity reuse.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding true when the event ID is bound to the same immutable fingerprint.</returns>
     private static async Task<bool> RegisterEvent(NpgsqlConnection connection, NpgsqlTransaction transaction,
         JobEventIdentity value, string fingerprint, CancellationToken ct)
     {
@@ -141,6 +197,13 @@ public sealed class PostgresJobStore : IJobStore
         return (string)(await read.ExecuteScalarAsync(ct))! == fingerprint;
     }
 
+    /// <summary>Projects a stored request, lease and terminal outcome, optionally locking the job row.</summary>
+    /// <param name="connection">Open PostgreSQL connection owned by the enclosing operation.</param>
+    /// <param name="transaction">Caller-owned transaction containing the related state changes.</param>
+    /// <param name="key">Exact durable request identifier and attempt generation.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <param name="forUpdate">Whether to lock the selected durable row within the caller's transaction.</param>
+    /// <returns>A task yielding the retained exact-generation job, or null when absent.</returns>
     private static async Task<JobSnapshot?> Read(NpgsqlConnection connection, NpgsqlTransaction? transaction,
         JobKey key, CancellationToken ct, bool forUpdate = false)
     {
@@ -160,12 +223,20 @@ public sealed class PostgresJobStore : IJobStore
             reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetFieldValue<DateTimeOffset>(7));
     }
 
+    /// <summary>Maps the database lease projection to its application fencing record.</summary>
+    /// <param name="reader">Current PostgreSQL result row containing execution lease fields.</param>
+    /// <param name="key">Exact durable request identifier and attempt generation.</param>
+    /// <returns>The lease projected from the retained database row.</returns>
     private static ExecutionLease Lease(NpgsqlDataReader reader, JobKey key) =>
         new(key, reader.GetGuid(0), reader.GetString(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetInt64(3));
+    /// <summary>Requires a positive generation within the contract's exact-integer bound.</summary>
+    /// <param name="key">Exact durable request identifier and attempt generation.</param>
     private static void ValidateKey(JobKey key)
     {
         if (key.Generation is < 1 or > 9007199254740991) throw new ArgumentOutOfRangeException(nameof(key));
     }
+    /// <summary>Internal rollback signal for conflicting immutable event or request identity.</summary>
     private sealed class IdentityConflict : Exception;
+    /// <summary>Internal rollback signal preventing terminal outbox commit after ownership expires.</summary>
     private sealed class LostLease : Exception;
 }

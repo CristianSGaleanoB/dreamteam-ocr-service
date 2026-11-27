@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="Azure.AI.DocumentIntelligence" />
     <PackageReference Include="Npgsql" />
     <ProjectReference Include="..\OcrService.Application\OcrService.Application.csproj" />
   </ItemGroup>
@@ -9,6 +10,7 @@
     <None Update="Engines/prepare_image.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Engines/prepare_multiformat.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Engines/process_multiformat.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Engines/AzureDocumentIntelligence/cloud_pdf.py" Link="cloud_pdf.py" TargetPath="cloud_pdf.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 </Project>

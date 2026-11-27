@@ -15,6 +15,7 @@ ROUTES = {
     ('POST', '/gotenberg/forms/libreoffice/convert'): ('gotenberg', 3000, '/forms/libreoffice/convert'),
     ('POST', '/gotenberg/forms/chromium/convert/html'): ('gotenberg', 3000, '/forms/chromium/convert/html'),
     ('POST', '/gotenberg/forms/pdfengines/merge'): ('gotenberg', 3000, '/forms/pdfengines/merge'),
+    ('POST', '/gotenberg/forms/pdfengines/convert'): ('gotenberg', 3000, '/forms/pdfengines/convert'),
 }
 HEADERS = ('Content-Type', 'Content-Disposition', 'Accept', 'X-Tika-OCRskipOcr',
            'X-Tika-PDFOcrStrategy', 'X-Correlation-ID', 'Gotenberg-Trace')

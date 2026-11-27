@@ -5,13 +5,21 @@ using System.Text.Json;
 
 namespace OcrService.Infrastructure.Engines;
 
+/// <summary>Executes the measured local OCRmyPDF stack with distinct frozen synthetic and General profiles.</summary>
 public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
 {
+    /// <summary>Validated local paths, finite limits and accepted manifest identities.</summary>
     private readonly EngineOptions options;
+    /// <summary>Owned-process boundary for OCR and PDF utility calls.</summary>
     private readonly EngineProcessRunner runner;
+    /// <summary>Per-instance semaphore bounding local processing workspaces.</summary>
     private readonly SemaphoreSlim concurrency;
+    /// <summary>Media-specific private input rendition dispatch.</summary>
     private readonly InputPreparation preparation;
 
+    /// <summary>Verifies the local runtime manifest and initializes bounded processing and supported preparation.</summary>
+    /// <param name="options">Local engine profile, utility locations and finite process limits.</param>
+    /// <param name="runner">Bounded external-process execution boundary.</param>
     public OcrMyPdfEngine(EngineOptions options, EngineProcessRunner runner)
     {
         if (!ValidateConfiguration(options)) throw new ArgumentException("Engine configuration or pinned manifest is invalid.", nameof(options));
@@ -23,6 +31,9 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             : [new PdfInputPreparation()]);
     }
 
+    /// <summary>Checks Linux runtime paths, measured tools, language data and optional input-preparation identity.</summary>
+    /// <param name="options">Local engine profile, utility locations and finite process limits.</param>
+    /// <returns>True when the measured runtime files, manifests and configured capabilities match.</returns>
     public static bool ValidateConfiguration(EngineOptions options)
     {
         if (!OperatingSystem.IsLinux() || !options.IsValid()) return false;
@@ -71,14 +82,31 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
         }
     }
 
+    /// <summary>Computes the lowercase SHA-256 identity of measured file bytes.</summary>
+    /// <param name="bytes">File or artifact content whose digest is checked.</param>
+    /// <returns>The lowercase SHA-256 identity of exact measured bytes.</returns>
     private static string FileDigest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
+    /// <summary>Reports the media identities accepted by registered input preparation.</summary>
+    /// <param name="mediaType">Declared media identity used for format dispatch.</param>
+    /// <returns>True when the declared media type has a composed processing route.</returns>
     public bool SupportsMediaType(string mediaType) => preparation.Supports(mediaType);
+    /// <summary>Media identities accepted by the current local preparation composition.</summary>
     public IReadOnlyCollection<string> SupportedMediaTypes => preparation.MediaTypes;
 
+    /// <summary>Dispatches the supplied input to the selected General or frozen synthetic local processing path.</summary>
+    /// <param name="input">Original document bytes supplied for processing.</param>
+    /// <param name="job">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     public Task<OcrResult> ProcessAsync(byte[] input, OcrOptions job, CancellationToken cancellationToken) =>
         ProcessAsync(new OcrInput(input, "application/pdf"), job, cancellationToken);
 
+    /// <summary>Dispatches the supplied input to the selected General or frozen synthetic local processing path.</summary>
+    /// <param name="input">Original document bytes and their declared media type.</param>
+    /// <param name="job">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     public Task<OcrResult> ProcessAsync(OcrInput input, OcrOptions job, CancellationToken cancellationToken)
     {
         if (!SupportsMediaType(input.MediaType) || (options.Profile != OcrExecutionProfile.General && input.MediaType != "application/pdf"))
@@ -88,6 +116,11 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             : ProcessSyntheticAsync(input.Content, job, cancellationToken);
     }
 
+    /// <summary>Runs only approved one-page image-only synthetic PDFs with the frozen bounded two-attempt OCR policy.</summary>
+    /// <param name="input">Original document bytes supplied for processing.</param>
+    /// <param name="job">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     public async Task<OcrResult> ProcessSyntheticAsync(byte[] input, OcrOptions job, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -161,6 +194,10 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
         }
     }
 
+    /// <summary>Enforces the frozen synthetic page, encryption, object and no-existing-text restrictions.</summary>
+    /// <param name="input">Original request bytes or their declared media identity.</param>
+    /// <param name="scratch">Caller-owned private processing workspace.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
     private async Task ValidateInputAsync(string input, string scratch, CancellationToken cancellationToken)
     {
         var encryption = await runner.RunAsync(options.PdfValidationExecutable, ["--is-encrypted", input], scratch, cancellationToken);
@@ -174,6 +211,7 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             if (document.RootElement.GetProperty("pages").GetArrayLength() != 1 ||
                 document.RootElement.GetProperty("encrypt").GetProperty("encrypted").GetBoolean()) throw Unsupported();
             var image = false;
+            // Traverses parsed synthetic PDF objects to reject disallowed structures and detect image content.
             void Inspect(JsonElement element)
             {
                 if (element.ValueKind == JsonValueKind.Object)
@@ -200,6 +238,13 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             throw Unsupported();
     }
 
+    /// <summary>Extracts bounded normalized text; optional probes may return empty while required result extraction fails closed.</summary>
+    /// <param name="pdf">PDF bytes or private PDF path whose structure/text is inspected.</param>
+    /// <param name="text">Extracted text to normalize.</param>
+    /// <param name="scratch">Caller-owned private processing workspace.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <param name="required">Whether failed text extraction must reject the result instead of returning an empty optional probe.</param>
+    /// <returns>A task yielding bounded decoded PDF text; optional probes can return empty on the documented failure path.</returns>
     private async Task<string> ExtractPdfTextAsync(string pdf, string text, string scratch, CancellationToken cancellationToken,
         bool required = false)
     {
@@ -214,6 +259,11 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
         return TextNormalization.Normalize(TextNormalization.Decode(await ReadBoundedAsync(text, options.MaximumTextBytes, cancellationToken)));
     }
 
+    /// <summary>Reads an existing non-link output file within the specified byte limit.</summary>
+    /// <param name="path">Private file path read or measured by this operation.</param>
+    /// <param name="maximumBytes">Finite file or conversion byte limit.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
     private static async Task<byte[]> ReadBoundedAsync(string path, int maximumBytes, CancellationToken cancellationToken)
     {
         var info = new FileInfo(path);
@@ -223,6 +273,8 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
         return bytes;
     }
 
+    /// <summary>Maps OCRmyPDF exit codes to stable input, capability, availability or processing failures.</summary>
+    /// <param name="code">Observed external process exit code.</param>
     private static void RequireEngineSuccess(int code)
     {
         if (code == 0) return;
@@ -237,9 +289,19 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
         };
     }
 
+    /// <summary>Creates the stable unsupported-profile failure.</summary>
+    /// <returns>A stable safe processing failure without untrusted response content.</returns>
     private static OcrProcessingException Unsupported() => new("unsupported_profile", "OCR_UNSUPPORTED_PROFILE", false);
+    /// <summary>Creates the stable invalid-output failure.</summary>
+    /// <returns>A stable safe processing failure without untrusted response content.</returns>
     private static OcrProcessingException InvalidOutput() => new("processing_failed", "OCR_INVALID_OUTPUT", false);
 
+    /// <summary>Prepares bounded General input, preserves supported existing text and applies the requested local OCR/archive mode.</summary>
+    /// <remarks>A private workspace and linked deadline bound each invocation. The engine may make at most two OCR attempts, validates output structure/page count/encryption and preserves primary failures when cleanup also fails. Caller cancellation propagates; engine deadline expiry becomes a terminal deadline failure.</remarks>
+    /// <param name="input">Original document bytes and their declared media type.</param>
+    /// <param name="job">Effective General OCR options for this document.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     private async Task<OcrResult> ProcessGeneralAsync(
         OcrInput input, OcrOptions job, CancellationToken cancellationToken)
     {
@@ -319,7 +381,8 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
             if (pageCount < 1 || pageCount > options.MaximumPages)
                 throw new OcrProcessingException("invalid_input", "OCR_INVALID_INPUT", false);
 
-            // Reject signed PDFs using parsed qpdf structure.
+            // General processing continues from the structural report here. The retained
+            // signature-inspection helper below is not invoked by this execution path.
 
             var originalPdfText = "";
             var originalHasText = false;
@@ -491,12 +554,16 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
         }
     }
 
+    /// <summary>Resolves parsed PDF catalog metadata to determine whether the source is explicitly tagged.</summary>
+    /// <param name="document">Parsed qpdf JSON used to inspect the resolved PDF catalog.</param>
+    /// <returns>True only when the resolved catalog explicitly marks the PDF tagged.</returns>
     private static bool IsTaggedPdf(JsonElement document)
     {
         if (!document.TryGetProperty("qpdf", out var sections) || sections.ValueKind != JsonValueKind.Array ||
             sections.GetArrayLength() < 2 || sections[1].ValueKind != JsonValueKind.Object)
             return false;
         var objects = sections[1];
+        // Resolves one indirect object in the qpdf report when present.
         JsonElement Resolve(JsonElement value)
         {
             if (value.ValueKind == JsonValueKind.String &&
@@ -518,6 +585,9 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
     }
 
     // Inspect qpdf's parsed PDF objects, not raw PDF bytes. AcroForm alone is not a signature.
+    /// <summary>Inspects parsed qpdf objects for signature markers; this retained helper is not called by General processing.</summary>
+    /// <param name="json">Bounded external or helper JSON to validate.</param>
+    /// <returns>True when parsed PDF objects contain the implemented signature markers.</returns>
     private static bool HasSignatureOrAcroForm(string json)
     {
         try
@@ -531,6 +601,7 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
                     "OCR_INVALID_INPUT",
                     false);
             }
+            // Recursively searches parsed PDF dictionaries and arrays for signature fields or byte ranges.
             static bool ContainsSignature(JsonElement element)
             {
                 if (element.ValueKind == JsonValueKind.Array)
@@ -554,5 +625,6 @@ public sealed class OcrMyPdfEngine : IOcrEngine, IDisposable
         }
     }
 
+    /// <summary>Releases the local engine concurrency semaphore.</summary>
     public void Dispose() => concurrency.Dispose();
 }

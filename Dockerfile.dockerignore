@@ -9,6 +9,13 @@
 !contracts/
 !contracts/**
 !docker/
+!docker/compatibility/
+!docker/compatibility/verify_source.py
+!docker/compatibility/v4/
+!docker/compatibility/v4/prepare_image.py
+!docker/azure/
+!docker/azure/verapdf-install.xml
+!docker/azure/verify-pdfa.sh
 !docker/multiformat/
 !docker/multiformat/build_manifest.py
 !docker/multiformat/gateway.py

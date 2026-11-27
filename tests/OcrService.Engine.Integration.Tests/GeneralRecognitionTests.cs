@@ -4,7 +4,7 @@ using OcrService.Infrastructure.Engines;
 
 namespace OcrService.Engine.Integration.Tests;
 
-public class GeneralRecognitionTests(G5TestEnvironment environment) : IClassFixture<G5TestEnvironment>
+public class GeneralRecognitionTests(OcrTestEnvironment environment) : IClassFixture<OcrTestEnvironment>
 {
     [Fact]
     public async Task GeneralProfileAcceptsMultipagePdfWithoutSyntheticAllowlist()

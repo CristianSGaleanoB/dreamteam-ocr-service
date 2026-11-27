@@ -193,7 +193,6 @@ References: [Keycloak import naming](https://www.keycloak.org/server/importExpor
 [management](https://www.keycloak.org/server/management-interface),
 [.NET Linux trust](https://learn.microsoft.com/en-us/dotnet/standard/security/cross-platform-cryptography).
 
-
 ## I5 machine-client verification (2026-11-06)
 
 The extended existing disposable runner passed **8 tests, 0 failed/skipped**, using
@@ -205,3 +204,52 @@ This does not demonstrate the unregistered C# G5 endpoint or real OCR receipt ro
 The [connector recovery record](../../../paperless-ngx/specs/ocr-migration-design/verification/i5-csharp-preparation.md#interrupted-connector-recovery-2026-11-06-codex)
 records the missing wrapper freeze and remaining runtime work. Critical review and
 production deployment/provisioning remain separate human gates.
+
+## Azure administration scope migration
+
+The current realm import defines two narrow optional scopes:
+
+- `ocr.config.manage`: assigned only to `paperless-django-ocr`; includes the additional
+  `ocr-service` audience mapper for configuration tokens. The client retains its
+  `paperless-acl` audience. Dispatch tokens do not request this scope.
+- `ocr.policy.read`: assigned only to `ocr-svc6-acl`, with its existing `ocr-service`
+  audience. This identity can read accepted non-sensitive policy metadata, never
+  configure credentials or authorize Cloud.
+
+**Existing realms are not overwritten by startup imports.** Normal `up.sh` verifies
+that both existing service clients can obtain the exact required scopes and audiences,
+over certificate-validated HTTPS. A missing scope stops startup before application
+recreation. Fresh imports already contain the required definitions.
+
+For an existing realm, obtain a short-lived Keycloak administrator access token using
+your established operator login (with client/scope management rights for `ocr-svc6`).
+Store it in an owner-only ordinary file outside either checkout, with shell tracing off.
+From `ocr-service/`, run:
+
+```bash
+./scripts/docker/upgrade-iam.sh --admin-token-file /absolute/private/operator-token
+./scripts/docker/up.sh
+```
+
+The upgrade adds only missing `ocr.config.manage` / `ocr.policy.read` definitions,
+the configuration audience mapper, and the two exact optional-client assignments.
+It is repeatable after partial failure, preserves users, existing client IDs/secrets,
+unrelated scopes and permissions, and refuses conflicting existing definitions.
+It never deletes or recreates a realm. No runtime identity receives realm-management
+rights. The token file is neither printed nor removed by the script; dispose of it
+through your normal credential procedure after use. The configured IAM port and CA
+come from the existing private deployment state; TLS SNI remains `keycloak` while
+connecting to the loopback publication. Redirects and HTTP are not accepted.
+
+If there is no established administrator, follow Keycloak's
+[administrator recovery procedure](https://www.keycloak.org/server/bootstrap-admin-recovery)
+in a separately reviewed IAM maintenance window. Its bootstrap command requires all
+Keycloak nodes to be stopped. Do not reset the database or grant realm management to
+an OCR identity. This task did not create an operator or mutate the active realm.
+Keycloak documents why startup imports skip existing realms in its
+[import guide](https://www.keycloak.org/server/importExport).
+
+Verification: five isolated realm fixtures cover fresh scope assignment, repeat and
+partial upgrades, conflicting definitions, and preservation of unrelated state.
+The active IAM realm was not modified. Critical security review remains required;
+fixture validation does not establish live-realm or production acceptance.

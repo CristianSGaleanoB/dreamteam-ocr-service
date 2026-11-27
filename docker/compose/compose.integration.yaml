@@ -1,0 +1,167 @@
+# Use after compose.yaml and compose.iam.yaml, always with -p sd6-ocr-local.
+# Security-sensitive deployment DRAFT; owner qualification is required before activation.
+services:
+  ocr-service:
+    extends:
+      file: compose.runtime.yaml
+      service: ocr-service
+    ports: !override []
+  acl:
+    build:
+      context: ../../..
+      dockerfile: paperless-ngx/PaperlessAcl/Dockerfile
+    image: sd6-ocr-local/acl:local
+    user: '1654:1654'
+    env_file:
+      - path: ../../../paperless-ngx/PaperlessAcl/.env
+        required: true
+    environment:
+      Acl__G5__Runtime__CatalogRoot: /app/canonical-contracts
+      ASPNETCORE_ENVIRONMENT: Production
+      Acl__Historical__Enabled: 'false'
+      Acl__G5__Enabled: ${Acl__G5__Enabled:-false}
+      Acl__G5__Reprocess__Enabled: ${Acl__G5__Reprocess__Enabled:-false}
+      Acl__G5__Intake__Enabled: ${Acl__G5__Intake__Enabled:-false}
+      Acl__G5__Comparison__Enabled: ${Acl__G5__Comparison__Enabled:-false}
+      ASPNETCORE_URLS: https://+:8443
+      Kestrel__Certificates__Default__Path: /run/ocr-acl/server.crt
+      Kestrel__Certificates__Default__KeyPath: /run/ocr-acl/server.key
+      SSL_CERT_FILE: /run/ocr-public/ca.pem
+      Acl__G5__Runtime__ArtifactRoot: /var/ocr-artifacts
+      Acl__G5__Runtime__BrokerPasswordFile: /run/ocr-acl/broker-password
+      Acl__G5__Runtime__CertificateAuthorityFile: /run/ocr-public/ca.pem
+      Acl__G5__Runtime__SigningKeyFile: /run/ocr-acl/event-signing.pem
+      Acl__G5__Runtime__RegistryFile: /run/ocr-public/trust-registry.json
+      NO_PROXY: keycloak,g5-broker,localhost,127.0.0.1
+    volumes:
+      - type: bind
+        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/acl
+        target: /run/ocr-acl
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/public
+        target: /run/ocr-public
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_LOCAL_ARTIFACT_ROOT:?Supply isolated artifact directory}
+        target: /var/ocr-artifacts
+        bind: {create_host_path: false}
+    networks: [connector, g5, iam]
+    depends_on:
+      g5-broker: {condition: service_started}
+      keycloak: {condition: service_healthy}
+  django:
+    build:
+      context: ../../../paperless-ngx
+      dockerfile: Dockerfile
+    image: sd6-ocr-local/django:local
+    env_file:
+      - path: ../../../paperless-ngx/.env
+        required: true
+    environment:
+      OCR_SERVICE_MICROSERVICE: ${OCR_SERVICE_MICROSERVICE:-false}
+      PAPERLESS_OCR_G1_ENABLED: ${PAPERLESS_OCR_G1_ENABLED:-false}
+      PAPERLESS_OCR_G5_CONNECTOR_ENABLED: ${PAPERLESS_OCR_G5_CONNECTOR_ENABLED:-false}
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: django-db
+      PAPERLESS_DBPORT: '5432'
+      PAPERLESS_DBNAME: paperless_local
+      PAPERLESS_DBUSER: paperless_local
+      PAPERLESS_DBPASS_FILE: /run/ocr-django/db-password
+      PAPERLESS_REDIS: redis://legacy-broker:6379
+      PAPERLESS_SECRET_KEY_FILE: /run/ocr-django/secret-key
+      PAPERLESS_OCR_BRIDGE_CATALOG: /opt/ocr-contracts
+      PAPERLESS_OCR_I7_ARTIFACT_ROOT: /var/ocr-artifacts
+      PAPERLESS_REMOTE_OCR_ENGINE: ''
+      PAPERLESS_REMOTE_OCR_API_KEY: ''
+      PAPERLESS_REMOTE_OCR_ENDPOINT: ''
+      USERMAP_UID: '1654'
+      USERMAP_GID: '1654'
+    ports:
+      - '127.0.0.1:18000:8000'
+    volumes:
+      - django-data:/usr/src/paperless/data
+      - django-media:/usr/src/paperless/media
+      - django-consume:/usr/src/paperless/consume
+      - django-export:/usr/src/paperless/export
+      - type: bind
+        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/django
+        target: /run/ocr-django
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/public
+        target: /run/ocr-public
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../../../paperless-ngx/contracts/ocr
+        target: /opt/ocr-contracts
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_LOCAL_ARTIFACT_ROOT:?Supply isolated artifact directory}
+        target: /var/ocr-artifacts
+        bind: {create_host_path: false}
+    networks: [legacy, connector, iam]
+    depends_on:
+      django-db: {condition: service_healthy}
+      legacy-broker: {condition: service_started}
+  django-db:
+    image: postgres:18.4
+    environment:
+      POSTGRES_DB: paperless_local
+      POSTGRES_USER: paperless_local
+      POSTGRES_PASSWORD_FILE: /run/django-db/db-password
+    volumes:
+      - django-database:/var/lib/postgresql
+      - type: bind
+        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/django-db
+        target: /run/django-db
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [legacy]
+    healthcheck:
+      test: [CMD, pg_isready, -U, paperless_local, -d, paperless_local]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  legacy-broker:
+    image: docker.io/valkey/valkey:9-alpine
+    volumes: ['legacy-broker-data:/data']
+    networks: [legacy]
+  ocr-db:
+    extends:
+      file: compose.runtime.yaml
+      service: ocr-db
+  g5-broker:
+    extends:
+      file: compose.runtime.yaml
+      service: g5-broker
+  ocr-migrate:
+    extends:
+      file: compose.runtime.yaml
+      service: ocr-migrate
+  # Reuse the unchanged realm and TLS-only Keycloak service from compose.iam.yaml.
+  # Keep the IAM database off the client-facing IAM network in this topology.
+  postgres:
+    networks: !override [iam-database]
+  keycloak:
+    networks: !override [iam, iam-database]
+networks:
+  legacy: {internal: true}
+  connector: {internal: true}
+  g5: {internal: true}
+  ocr-database: {internal: true}
+  iam-database: {internal: true}
+volumes:
+  django-data:
+  django-media:
+  django-consume:
+  django-export:
+  django-database:
+  legacy-broker-data:
+  ocr-database:
+  g5-broker-data:

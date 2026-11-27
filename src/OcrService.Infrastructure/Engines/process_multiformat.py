@@ -1,3 +1,10 @@
+"""Extract source text, PDF metadata or bounded mail composition evidence.
+
+The helper writes private JSON/HTML/inline-resource files for the .NET document
+pipeline. It performs no OCR and initiates no network fetch. The caller supplies
+input/output limits and owns cancellation, cleanup and durable publication.
+"""
+
 import codecs
 import html
 import json
@@ -8,10 +15,29 @@ from zoneinfo import ZoneInfo
 
 
 def metadata_entry(key, value, prefix="", namespace=""):
+    """Build one namespace/prefix/key/value metadata entry for the shared extraction shape.
+
+    Args:
+        key: Metadata key from the source.
+        value: Candidate value to normalize or validate.
+        prefix: Metadata namespace prefix, when known.
+        namespace: Metadata namespace URI, when known.
+
+    Returns:
+        Structured string metadata entry.
+    """
     return {"namespace": namespace, "prefix": prefix, "key": key, "value": value}
 
 
 def read_text(raw):
+    """Decode BOM-aware source text with replacement fallback and remove NULs while preserving whitespace.
+
+    Args:
+        raw: Original encoded source-text bytes.
+
+    Returns:
+        Decoded source text with original whitespace preserved and NULs removed.
+    """
     encoding = (
         "utf-16"
         if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
@@ -27,6 +53,14 @@ def read_text(raw):
 
 
 def inspect_pdf(source):
+    """Read page count, tagged status and XMP metadata while rejecting encrypted PDFs.
+
+    Args:
+        source: Original private input path.
+
+    Returns:
+        Page count, metadata list and tagged-PDF flag.
+    """
     import pikepdf
 
     result = []
@@ -57,6 +91,18 @@ def inspect_pdf(source):
 
 
 def safe_mail_html(content, resources):
+    """Remove active/external HTML references and substitute only known inline content-ID resources.
+
+    The parser has network access disabled. The returned sanitized rendition is
+    separate from the original HTML string retained for text extraction.
+
+    Args:
+        content: Source HTML to sanitize without network access.
+        resources: Known content-ID to private-resource-name mapping.
+
+    Returns:
+        Sanitized HTML with only supplied inline-resource references.
+    """
     from lxml import html as html_parser
 
     tree = html_parser.fromstring(
@@ -100,6 +146,19 @@ def safe_mail_html(content, resources):
 
 
 def extract_mail(source, directory, time_zone):
+    """Extract mail headers, normalized body text, dates and inline-resource composition files.
+
+    Uses the supplied time zone for naive dates and writes resources under generated
+    private names; it does not recognize attachment text or fetch remote content.
+
+    Args:
+        source: Original private input path.
+        directory: Caller-owned private workspace.
+        time_zone: Configured source date interpretation time zone.
+
+    Returns:
+        Text, date, metadata and generated resource-name evidence.
+    """
     from humanize import naturalsize
     from imap_tools import MailMessage
 
@@ -111,6 +170,14 @@ def extract_mail(source, directory, time_zone):
         date = date.replace(tzinfo=ZoneInfo(time_zone))
 
     def normalize(value):
+        """Collapse whitespace only for the composed plain-text mail body.
+
+        Args:
+            value: Plain-text mail-body fragment to normalize.
+
+        Returns:
+            Text with whitespace runs collapsed and boundary whitespace removed.
+        """
         return re.sub(r"\s+", " ", value).strip()
 
     prefix = f"Subject: {mail.subject}\n\nFrom: {mail.from_values.full}\n\nTo: {', '.join(item.full for item in mail.to_values)}\n\n"
@@ -181,6 +248,14 @@ def extract_mail(source, directory, time_zone):
 
 
 def process(arguments):
+    """Dispatch the fixed helper operation and write bounded UTF-8 JSON using exclusive creation.
+
+    Args:
+        arguments: Fixed CLI arguments supplied by the .NET utility adapter.
+
+    Returns:
+        Zero on exclusive report creation; unsupported or capacity exit code for checked rejection.
+    """
     operation, source, output, media, maximum, time_zone = arguments
     source, output = Path(source), Path(output)
     if operation == "pdf":

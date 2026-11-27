@@ -38,7 +38,7 @@ public class OcrProcessorTests
     }
 
     [Fact]
-    public async Task G5OptionsAndCancellationReachTheEngineAndResultIsPreserved()
+    public async Task OcrOptionsAndCancellationReachTheEngineAndResultIsPreserved()
     {
         using var cancellation = new CancellationTokenSource();
         var input = new byte[] { 1, 2, 3 };

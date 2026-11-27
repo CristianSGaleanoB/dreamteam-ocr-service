@@ -39,10 +39,10 @@ public sealed class FakeIdentityProvider : HttpMessageHandler
         new(RSA.Create(2048)) { KeyId = Guid.NewGuid().ToString("N") };
 
     public string Token(string? scope = "ocr.status.read", string audience = "ocr-service", string? issuer = null,
-        RsaSecurityKey? key = null, DateTime? expires = null, DateTime? notBefore = null)
+        RsaSecurityKey? key = null, DateTime? expires = null, DateTime? notBefore = null, string client = "ocr-svc6-acl")
     {
         var now = DateTime.UtcNow;
-        var claims = new Dictionary<string, object> { ["azp"] = "ocr-svc6-acl" };
+        var claims = new Dictionary<string, object> { ["azp"] = client };
         if (scope is not null) claims["scope"] = scope;
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(new SecurityTokenDescriptor
         {

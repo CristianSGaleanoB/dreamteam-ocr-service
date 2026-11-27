@@ -1,0 +1,15 @@
+# Existing installations only: physical resources remain owned by their original project.
+# Load last, after the generated network plan. Never use for a fresh installation.
+volumes: !override
+  azure-keyring: {name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_azure-keyring"}
+  ocr-database: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_ocr-database"}
+  g5-broker-data: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_g5-broker-data"}
+  iam-data: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_iam-data"}
+networks: !override
+  iam: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_iam"}
+  g5: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_g5"}
+  ocr-database: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_ocr-database"}
+  iam-database: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_iam-database"}
+  conversion: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_conversion"}
+  tika-conversion: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_tika-conversion"}
+  gotenberg-conversion: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_gotenberg-conversion"}

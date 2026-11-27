@@ -99,7 +99,7 @@ public sealed class ProcessRunnerTests : IDisposable
     public void Dispose() => Directory.Delete(scratch, true);
 }
 
-public class EngineFailureTests(G5TestEnvironment environment) : IClassFixture<G5TestEnvironment>
+public class EngineFailureTests(OcrTestEnvironment environment) : IClassFixture<OcrTestEnvironment>
 {
     private (EngineOptions Options, string Counter) Fake(string body)
     {

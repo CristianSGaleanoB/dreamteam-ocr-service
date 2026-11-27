@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -13,7 +14,7 @@ using PaperlessAcl.Contracts;
 namespace OcrService.Engine.Integration.Tests;
 
 [SupportedOSPlatform("linux")]
-public sealed class JpegRecognitionTests(G5TestEnvironment environment) : IClassFixture<G5TestEnvironment>
+public sealed class JpegRecognitionTests(OcrTestEnvironment environment) : IClassFixture<OcrTestEnvironment>
 {
     private EngineOptions Options()
     {
@@ -29,13 +30,13 @@ public sealed class JpegRecognitionTests(G5TestEnvironment environment) : IClass
         manifest["input_preparation"] = JsonSerializer.SerializeToNode(new
         {
             revision = "image-preparation/3", script_path = options.PreparationScript,
-            script_sha256 = G5TestEnvironment.Digest(File.ReadAllBytes(options.PreparationScript)),
+            script_sha256 = OcrTestEnvironment.Digest(File.ReadAllBytes(options.PreparationScript)),
             executable_path = options.PreparationExecutable,
-            executable_sha256 = G5TestEnvironment.Digest(File.ReadAllBytes(options.PreparationExecutable)),
+            executable_sha256 = OcrTestEnvironment.Digest(File.ReadAllBytes(options.PreparationExecutable)),
             maximum_decoded_pixels = options.MaximumDecodedPixels, maximum_frames = options.MaximumPages
         });
         File.WriteAllText(options.ManifestPath, manifest.ToJsonString());
-        options.ManifestSha256 = G5TestEnvironment.Digest(File.ReadAllBytes(options.ManifestPath));
+        options.ManifestSha256 = OcrTestEnvironment.Digest(File.ReadAllBytes(options.ManifestPath));
         return options;
     }
 
@@ -46,13 +47,13 @@ public sealed class JpegRecognitionTests(G5TestEnvironment environment) : IClass
     [InlineData(OcrMode.Redo, true)]
     [InlineData(OcrMode.Off, true)]
     [InlineData(OcrMode.Off, false)]
-    public async Task JpegTraversesG5ArtifactsAndActualEngineWithOriginalIdentity(OcrMode mode, bool archiveIntent)
+    public async Task JpegTraversesOcrArtifactsAndActualEngineWithOriginalIdentity(OcrMode mode, bool archiveIntent)
     {
         var options = Options();
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(environment.ContractsRoot, "catalog/vectors/g5.v4.json")));
         var input = Convert.FromBase64String(vector.RootElement.GetProperty("input_content_base64").GetString()!);
         var originalDigest = SHA256.HashData(input);
-        var contracts = new G5Contracts(Path.Combine(environment.ContractsRoot, "catalog"), options.ManifestSha256);
+        var contracts = new OcrEventContracts(Path.Combine(environment.ContractsRoot, "catalog"), options.ManifestSha256);
         var request = JsonNode.Parse(vector.RootElement.GetProperty("request").GetRawText())!;
         var requestId = Guid.NewGuid();
         request["request_id"] = requestId.ToString();
@@ -78,9 +79,9 @@ public sealed class JpegRecognitionTests(G5TestEnvironment environment) : IClass
         using var engine = new OcrMyPdfEngine(options, new EngineProcessRunner(options));
         Assert.Contains("image/jpeg", engine.SupportedMediaTypes);
         var processor = new OcrProcessor(engine, new EventContracts(Path.Combine(environment.ContractsRoot, "catalog")), options);
-        var raw = await new G5JobProcessor(contracts, artifacts, processor, options).ProcessAsync(
+        var raw = await new OcrJobProcessor(contracts, artifacts, processor, options).ProcessAsync(
             request.ToJsonString(), Guid.NewGuid(), "processing", "producer");
-        Assert.Equal("new", contracts.ValidateOutcome(request.ToJsonString(), raw, 1, G5TestEnvironment.Digest(input)));
+        Assert.Equal("new", contracts.ValidateOutcome(request.ToJsonString(), raw, 1, OcrTestEnvironment.Digest(input)));
         using var outcome = JsonDocument.Parse(raw);
         Assert.Equal("OcrCompleted", outcome.RootElement.GetProperty("event_type").GetString());
         var payload = outcome.RootElement.GetProperty("payload");
@@ -119,7 +120,7 @@ public sealed class JpegRecognitionTests(G5TestEnvironment environment) : IClass
         var options = Options();
         var input = environment.Input(blank ? "one-dpi-blank.jpg" : "one-dpi-recognition.jpg");
         var requestId = Guid.NewGuid();
-        var contracts = new G5Contracts(Path.Combine(environment.ContractsRoot, "catalog"), options.ManifestSha256);
+        var contracts = new OcrEventContracts(Path.Combine(environment.ContractsRoot, "catalog"), options.ManifestSha256);
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(environment.ContractsRoot, "catalog/vectors/g5.v4.json")));
         var request = JsonNode.Parse(vectors.RootElement.GetProperty("request").GetRawText())!;
         request["request_id"] = requestId.ToString();
@@ -136,9 +137,9 @@ public sealed class JpegRecognitionTests(G5TestEnvironment environment) : IClass
         request["options_digest"] = contracts.ReadSnapshot(request["snapshot"]!.ToJsonString()).OptionsDigest;
         var id = Guid.NewGuid().ToString();
         var descriptor = JsonSerializer.SerializeToElement(new { artifact_id = id, role = "processing_input",
-            media_type = "image/jpeg", byte_length = input.Length, digest = G5TestEnvironment.Digest(input) });
+            media_type = "image/jpeg", byte_length = input.Length, digest = OcrTestEnvironment.Digest(input) });
         request["payload"]!["input"] = JsonNode.Parse(descriptor.GetRawText());
-        request["checksum"]!["digest"] = G5TestEnvironment.Digest(input);
+        request["checksum"]!["digest"] = OcrTestEnvironment.Digest(input);
         var artifactRoot = Path.Combine(environment.Root, requestId.ToString());
         Directory.CreateDirectory(Path.Combine(artifactRoot, "ocr-control", requestId.ToString(), "holds"));
         var folder = Path.Combine(artifactRoot, "ocr", requestId.ToString(), "processing_input");
@@ -149,7 +150,7 @@ public sealed class JpegRecognitionTests(G5TestEnvironment environment) : IClass
         await store.AcquireHoldAsync(requestId, "producer", ArtifactHoldRole.ServiceProducer, CancellationToken.None);
         using var engine = new OcrMyPdfEngine(options, new EngineProcessRunner(options));
         var processor = new OcrProcessor(engine, new EventContracts(Path.Combine(environment.ContractsRoot, "catalog")), options);
-        var raw = await new G5JobProcessor(contracts, store, processor, options).ProcessAsync(request.ToJsonString(),
+        var raw = await new OcrJobProcessor(contracts, store, processor, options).ProcessAsync(request.ToJsonString(),
             Guid.NewGuid(), "processing", "producer");
         using var outcome = JsonDocument.Parse(raw);
         if (outcome.RootElement.GetProperty("event_type").GetString() == "OcrFailed")

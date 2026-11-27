@@ -5,8 +5,15 @@ namespace OcrService.Application;
 
 /// <summary>Offline transport harness processor. Never wired into the API or real OCR.
 /// It has no filesystem/artifact/network/document access and creates no recognized text.</summary>
+/// <param name="contracts">Validated event-contract boundary.</param>
+/// <param name="isolated">Whether the caller explicitly declares isolated transport-test execution.</param>
+/// <param name="fail">Whether the synthetic processor should produce a deterministic failure.</param>
 public sealed class TransportTestProcessor(EventContracts contracts, bool isolated, bool fail = false) : OcrService.Application.Messaging.ISyntheticJobProcessor
 {
+    /// <summary>Returns a validated synthetic success or configured failure without OCR, artifacts or canonical document writes.</summary>
+    /// <param name="request">Validated request envelope to process.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding a checked synthetic terminal envelope; it does not contain genuine OCR output.</returns>
     public Task<OcrEvent> ProcessAsync(OcrEvent request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

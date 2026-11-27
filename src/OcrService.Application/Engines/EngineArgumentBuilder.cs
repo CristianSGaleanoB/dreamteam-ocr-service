@@ -2,8 +2,18 @@ using OcrService.Application.Engines;
 
 namespace OcrService.Application.Engines;
 
+/// <summary>Maps validated OCR options to individual OCRmyPDF process arguments.</summary>
 public static class EngineArgumentBuilder
 {
+    /// <summary>Builds bounded single-job OCRmyPDF arguments, including mode-specific switches and optional sidecar output.</summary>
+    /// <remarks>Arguments are passed separately to the process runner. Page-limited processing omits the sidecar because text is subsequently extracted from the resulting PDF.</remarks>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="source">Private prepared input-PDF path passed as one process argument.</param>
+    /// <param name="output">Private output-PDF path passed as one process argument.</param>
+    /// <param name="sidecar">Private OCR text sidecar path.</param>
+    /// <param name="skipTextForAuto">Whether Auto processing should preserve pages already containing text.</param>
+    /// <param name="forceOcr">Whether this invocation must use force recognition semantics.</param>
+    /// <returns>The ordered individual process arguments or measured utility paths required by this operation.</returns>
     public static IReadOnlyList<string> Build(
         OcrOptions options,
         string source,

@@ -21,10 +21,11 @@ try
 {
     if (host.Services.GetService<IJobStore>() is null)
     { Console.WriteLine("OCR_SYNTHETIC_DISABLED"); return 0; }
-    var broker = host.Services.GetRequiredService<IOptions<BrokerOptions>>().Value;
+    _ = host.Services.GetRequiredService<IOptions<BrokerOptions>>().Value;
     var policy = host.Services.GetRequiredService<IOptions<DeliveryOptions>>().Value;
     _ = host.Services.GetRequiredService<IOptions<DatabaseOptions>>().Value;
-    if (!broker.IsolatedSynthetic) throw new ArgumentException("Synthetic isolation required.");
+    if (!host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(SyntheticOcrRequestWorker)))
+        throw new ArgumentException("Synthetic messaging composition required.");
     if (args.Length == 4 && args[0] == "replay")
     {
         var key = new JobKey(Guid.Parse(args[1]), long.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
@@ -40,7 +41,7 @@ try
     }
     if (args.Length == 1 && args[0] == "step")
     {
-        await host.Services.GetRequiredService<OcrRequestWorker>().RunOnceAsync(cancellation.Token);
+        await host.Services.GetRequiredService<SyntheticOcrRequestWorker>().RunOnceAsync(cancellation.Token);
         var result = await host.Services.GetRequiredService<OcrOutboxPublisher>().PublishBatchAsync(cancellation.Token);
         return result.Disposition == PublicationDisposition.Published ? 0 : 2;
     }
