@@ -13,6 +13,14 @@ namespace OcrService.Infrastructure.Persistence;
 /// <summary>Registers optional service-owned persistence and non-mutating diagnostic queries.</summary>
 public static class PersistenceServices
 {
+    /// <summary>Binds the same defaulted, validated checkpoint capacity for runtime and explicit migration.</summary>
+    public static IServiceCollection AddCheckpointStorageOptions(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<CheckpointStorageOptions>().Bind(configuration.GetSection(CheckpointStorageOptions.SectionName))
+            .Validate(o => o.IsValid(), "Checkpoint capacity and retention are required.").ValidateOnStart();
+        return services;
+    }
+
     /// <summary>Opt-in composition only: registered by isolated messaging or enabled diagnostics, never by default.</summary>
     /// <param name="services">Existing dependency-injection collection to extend within the selected capability.</param>
     /// <param name="configuration">Host configuration read without changing deployment settings.</param>

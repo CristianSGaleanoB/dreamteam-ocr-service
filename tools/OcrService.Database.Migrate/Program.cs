@@ -8,15 +8,14 @@ using Microsoft.Extensions.Configuration;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddOcrDatabaseOptions(builder.Configuration);
+builder.Services.AddCheckpointStorageOptions(builder.Configuration);
 using var host = builder.Build();
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) => { eventArgs.Cancel = true; cancellation.Cancel(); };
 try
 {
     var options = host.Services.GetRequiredService<IOptions<DatabaseOptions>>().Value;
-    var storage = new CheckpointStorageOptions();
-    builder.Configuration.GetSection(CheckpointStorageOptions.SectionName).Bind(storage);
-    if (!storage.IsValid()) throw new ArgumentException("Finite checkpoint storage capacity is required.");
+    var storage = host.Services.GetRequiredService<IOptions<CheckpointStorageOptions>>().Value;
     await PostgresMigrations.ApplyProviderExecutionAsync(options, storage, cancellation.Token);
     Console.WriteLine("OCR schema migration completed.");
     return 0;

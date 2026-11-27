@@ -113,6 +113,7 @@ builder.Services.AddSingleton<IOcrProcessor>(provider => new OcrProcessor(
 builder.Services.AddOcrMessaging(builder.Configuration);
 builder.Services.AddOcrArtifacts(builder.Configuration);
 var diagnostics = builder.Services.AddOcrDiagnostics(builder.Configuration);
+builder.Services.AddAzureAdministration(builder.Configuration);
 
 var app = builder.Build();
 
@@ -137,6 +138,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false }
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadinessChecks.Tag) })
     .AllowAnonymous();
 if (diagnostics) app.MapOcrDiagnostics();
+if (ProviderServices.RuntimeEnabled(builder.Configuration)) app.MapAzureAdministration();
 
 app.Run();
 

@@ -175,6 +175,43 @@ public sealed class ProviderCompositionTests
         Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddOcrMessaging(configuration));
     }
 
+    [Fact]
+    public void RuntimeAdministrationComposesWithoutAzureCredentialsOrStaticPolicy()
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Linux key-ring fixture required.");
+        var root = Directory.CreateTempSubdirectory("azure-runtime-di-").FullName;
+        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            var configuration = Configuration("local", false);
+            configuration["AzureAdministration:Enabled"] = "true";
+            configuration["AzureAdministration:KeyRingPath"] = root;
+            configuration["ConnectionStrings:OcrDb"] = "Host=127.0.0.1;Port=1;Database=synthetic;Username=synthetic;SSL Mode=VerifyFull";
+            configuration["Database:RuntimeRole"] = "synthetic";
+            configuration["AzureDocumentIntelligence:SubmissionTimeoutSeconds"] = "15";
+            configuration["AzureDocumentIntelligence:RequestTimeoutSeconds"] = "15";
+            configuration["DocumentProcessing:MaximumInputBytes"] = "1024";
+            configuration["DocumentProcessing:MaximumTextBytes"] = "1024";
+            configuration["DocumentProcessing:ContractsRoot"] = Path.Combine(AppContext.BaseDirectory, "contracts");
+            configuration["DocumentProcessing:ScratchRoot"] = root;
+            configuration["DocumentProcessing:TikaEndpoint"] = "https://synthetic.test/tika/";
+            configuration["DocumentProcessing:GotenbergEndpoint"] = "https://synthetic.test/gotenberg/";
+            foreach (var utility in new[] { "PythonExecutable", "ProcessSessionExecutable", "PdfValidationExecutable",
+                "PdfTextExecutable", "PdfRasterExecutable", "ExtractionScript", "ImagePreparationScript", "PdfAssemblyScript" })
+                configuration["DocumentProcessing:" + utility] = "/bin/true";
+            var services = MessagingComposition(configuration);
+            services.AddLogging(); services.AddSingleton<IConfiguration>(configuration);
+            services.Configure<EngineOptions>(options => options.ContractsRoot = Path.Combine(AppContext.BaseDirectory, "contracts"));
+            using var provider = services.BuildServiceProvider();
+            Assert.IsType<RuntimeAzureConfiguration>(provider.GetRequiredService<OcrService.Application.Configuration.IAzureConfigurationAdministration>());
+            Assert.IsType<RuntimeAzureExecution>(provider.GetRequiredService<IProviderExecution>());
+            Assert.NotNull(provider.GetRequiredService<IProviderExecutionStore>());
+            Assert.Null(provider.GetService<CloudManifest>());
+            Assert.Null(provider.GetService<AzureDocumentClient>());
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static IConfiguration Configuration(string? selected, bool enabled, bool combined = true)
     {
         var values = new Dictionary<string, string?>
