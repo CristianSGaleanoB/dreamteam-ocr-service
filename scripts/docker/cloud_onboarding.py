@@ -1,134 +1,14 @@
 import fcntl
-import getpass
 import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import tempfile
-import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
 SHARED_IMAGE_TAG = "ocr/ocr-service:local"
-
-
-def setup_cloud(dev, source=None):
-    dev.setup()
-    dev.STATE.joinpath("build").mkdir(exist_ok=True, mode=0o700)
-    settings = (
-        Path(source).expanduser()
-        if source
-        else dev.CLOUD_CONFIG / "azure-settings.json"
-    )
-    if not (dev.STATE / "azure.env").exists():
-        if not settings.exists():
-            endpoint = input("Azure Document Intelligence HTTPS endpoint: ").strip()
-            tier = input("Pricing tier [F0]: ").strip() or "F0"
-            from urllib.parse import urlsplit
-
-            host = urlsplit(endpoint).hostname
-            if not host or tier not in {"F0", "S0"}:
-                raise RuntimeError("Invalid endpoint or tier; no key requested")
-            dev.CLOUD_CONFIG.mkdir(parents=True, exist_ok=True, mode=0o700)
-            key = dev.CLOUD_CONFIG / "api-key"
-            if not key.exists():
-                with warnings.catch_warnings():
-                    warnings.simplefilter("error", getpass.GetPassWarning)
-                    try:
-                        value = getpass.getpass("Azure API key (hidden): ").strip()
-                    except getpass.GetPassWarning:
-                        raise RuntimeError(
-                            "A secure terminal is required for hidden API-key entry"
-                        ) from None
-                if not value or any(c.isspace() for c in value):
-                    raise RuntimeError(
-                        "API key must be nonempty and contain no whitespace"
-                    )
-                private_write(key, value)
-                del value
-            private_write(
-                settings,
-                json.dumps(
-                    {
-                        "endpoint": endpoint,
-                        "resource_alias": host.split(".")[0],
-                        "key_file": str(key),
-                        "pricing_tier": tier,
-                    }
-                )
-                + "\n",
-            )
-        configure(dev, settings)
-    else:
-        dev.check()
-        print(
-            "Existing Azure credentials and configuration preserved; no input requested."
-        )
-    print(
-        "Azure credentials configured in shared OCR state; provider remains unchanged. "
-        "After the Local build, use prepare-cloud.sh to prepare and synchronize optional capability. "
-        "Preparation requires paused submissions; local commands retain the same infrastructure."
-    )
-
-
-def private_write(path, content):
-    with open(
-        path, "x", opener=lambda name, flags: os.open(name, flags, 0o600)
-    ) as target:
-        target.write(content)
-
-
-MEASUREMENT_FIELDS = {
-    "AzureDocumentIntelligence": {
-        "Endpoint",
-        "ResourceAlias",
-        "AuthenticationMode",
-        "ModelId",
-        "ApiVersion",
-        "SubmissionTimeoutSeconds",
-        "RequestTimeoutSeconds",
-        "MaximumExecutionSeconds",
-    },
-    "DocumentProcessing": {
-        "MaximumInputBytes",
-        "MaximumTextBytes",
-        "MaximumPdfBytes",
-        "MaximumPages",
-        "MaximumDecodedPixels",
-        "RasterDpi",
-        "ContractsRoot",
-        "ScratchRoot",
-        "PythonExecutable",
-        "ProcessSessionExecutable",
-        "PdfValidationExecutable",
-        "PdfTextExecutable",
-        "PdfRasterExecutable",
-        "ExtractionScript",
-        "ImagePreparationScript",
-        "PdfAssemblyScript",
-        "PdfAValidatorExecutable",
-        "TikaEndpoint",
-        "GotenbergEndpoint",
-    },
-    "CloudExecution": {
-        "PricingTier",
-        "MaximumSubmissionAttempts",
-        "MaximumStatusCalls",
-        "MaximumReadFailures",
-        "MaximumJsonBytes",
-        "PollIntervalSeconds",
-        "InitialBackoffSeconds",
-        "MaximumBackoffSeconds",
-        "ReservationBytes",
-        "SubmissionPaused",
-        "CredentialRevision",
-        "MaximumInFlightOperations",
-        "SubmissionIntervalSeconds",
-        "ReadIntervalSeconds",
-    },
-}
 
 
 def validate_private(
@@ -180,7 +60,11 @@ def preparation_lock(dev):
 
 
 def resolve_image_id(dev, image=None):
-    image = image or getattr(dev, "RESOURCE_PROJECT", getattr(dev, "PROJECT", "ocr")) + "/ocr-service:local"
+    image = (
+        image
+        or getattr(dev, "RESOURCE_PROJECT", getattr(dev, "PROJECT", "ocr"))
+        + "/ocr-service:local"
+    )
     try:
         identifier = (
             dev.docker("docker", "image", "inspect", "--format", "{{.Id}}", image)
@@ -196,33 +80,6 @@ def resolve_image_id(dev, image=None):
             "Cannot resolve immutable image ID for configured shared runtime"
         )
     return identifier
-
-
-def measurement_configuration(dev):
-    azure = dev.STATE / "azure.env"
-    if not azure.is_file():
-        raise RuntimeError("azure.env missing; run setup-cloud.sh first")
-    validate_private(dev, azure)
-    values = {}
-    for path in [dev.STATE / "ocr.env", azure]:
-        if path.exists():
-            validate_private(dev, path)
-            values.update(dev.example(path))
-    return filter_measurement_configuration(values)
-
-
-def filter_measurement_configuration(values):
-    result = {}
-    for name, value in values.items():
-        section, separator, field = name.partition("__")
-        if separator and (
-            field in MEASUREMENT_FIELDS.get(section, set())
-            or section == "AzureDocumentIntelligence"
-            and re.fullmatch(r"AllowedEndpointHosts__\d+", field)
-        ):
-            result[name] = str(value).lower() if isinstance(value, bool) else str(value)
-    result["AzureDocumentIntelligence__ApiKeyFile"] = "/offline/no-credential"
-    return result
 
 
 def validate_manifest(content):
@@ -292,7 +149,7 @@ def accepted_policy(dev, *, required=True):
         if not any(p.exists() or p.is_symlink() for p in names):
             if required:
                 raise RuntimeError(
-                    "Missing measured cloud manifest; run prepare-cloud.sh"
+                    "Missing retained deployment cloud manifest; preserve state for reviewed recovery"
                 )
             return None
         if not all(p.is_file() and not p.is_symlink() for p in names):
@@ -350,232 +207,6 @@ def atomic_write(path, content):
         Path(name).unlink(missing_ok=True)
 
 
-def run_offline_measurement(dev, image_id, output, configuration):
-    arguments = [
-        "docker",
-        "run",
-        "--rm",
-        "--network",
-        "none",
-        "--user",
-        "1654:1654",
-        "--read-only",
-        "--cap-drop",
-        "ALL",
-        "--security-opt",
-        "no-new-privileges:true",
-        "--tmpfs",
-        "/tmp:rw,noexec,nosuid,nodev,size=64m",
-        "--entrypoint",
-        "dotnet",
-        "--volume",
-        f"{output}:/cloud-output:rw",
-    ]
-    for name, value in sorted(configuration.items()):
-        arguments += ["--env", name + "=" + value]
-    dev.docker(
-        *arguments,
-        image_id,
-        "OcrService.Api.dll",
-        "--cloud-manifest-output",
-        "/cloud-output/cloud-manifest.json",
-        show=True,
-        operation="offline cloud manifest measurement",
-    )
-
-
-def enable_cloud_capability(dev):
-    import provider_selection
-
-    provider_selection.select_provider(dev, None, enable_cloud=True)
-
-
-def prepare_cloud(dev, *, refresh=False):
-    dev.check()
-    with preparation_lock(dev) as build:
-        retained = accepted_policy(dev, required=False)
-        image_id = resolve_image_id(dev)
-        configuration = measurement_configuration(dev)
-        if configuration.get("CloudExecution__SubmissionPaused", "").lower() != "true":
-            raise RuntimeError("Pause new Azure submissions before cloud policy preparation")
-        if refresh and retained is not None:
-            import provider_selection
-
-            provider_selection.verify_policy_refresh(dev)
-        candidate = Path(tempfile.mkdtemp(prefix=".cloud-candidate-", dir=build))
-        try:
-            output = candidate / "output"
-            output.mkdir(mode=0o700)
-            dev.grant(output, 1654, "rwx")
-            run_offline_measurement(dev, image_id, output, configuration)
-            generated = output / "cloud-manifest.json"
-            if (
-                generated.is_symlink()
-                or not generated.is_file()
-                or generated.stat().st_uid not in {os.getuid(), 1654}
-            ):
-                raise RuntimeError("Cloud manifest generation produced no valid output")
-            content = generated.read_bytes()
-            validate_manifest(content)
-            digest = hashlib.sha256(content).hexdigest()
-            if retained is not None and not refresh:
-                if (retained / "cloud-manifest.json").read_bytes() != content:
-                    raise RuntimeError(
-                        "Measured cloud policy changed; retained manifest preserved, use explicit refresh"
-                    )
-                if (
-                    dev.example(retained / "cloud-image.env")["SD6_CLOUD_IMAGE"]
-                    != image_id
-                ):
-                    raise RuntimeError(
-                        "Measured image differs from retained binding; explicit refresh required"
-                    )
-            else:
-                policies = build / "cloud-policies"
-                policies.mkdir(exist_ok=True, mode=0o700)
-                validate_private(dev, policies, directory=True)
-                destination = policies / (
-                    digest + "-" + image_id.removeprefix("sha256:")
-                )
-                bundle = candidate / "accepted"
-                bundle.mkdir(mode=0o700)
-                for name, value in {
-                    "cloud-manifest.json": content,
-                    "cloud-pins.env": f"SD6_CLOUD_MANIFEST_SHA256='{digest}'\n".encode(),
-                    "cloud-image.env": f"SD6_CLOUD_IMAGE='{image_id}'\n".encode(),
-                }.items():
-                    atomic_write(bundle / name, value)
-                dev.grant(bundle / "cloud-manifest.json", 1654, "r")
-                if destination.exists():
-                    validate_private(dev, destination, directory=True)
-                    for name in [
-                        "cloud-manifest.json",
-                        "cloud-pins.env",
-                        "cloud-image.env",
-                    ]:
-                        validate_private(
-                            dev,
-                            destination / name,
-                            transport="r--" if name.endswith(".json") else None,
-                        )
-                        if (destination / name).read_bytes() != (
-                            bundle / name
-                        ).read_bytes():
-                            raise RuntimeError(
-                                "Retained policy directory has conflicting content"
-                            )
-                else:
-                    os.rename(bundle, destination)
-                atomic_write(
-                    build / "cloud-current.env",
-                    f"SD6_CLOUD_POLICY_DIR='{destination}'\n"
-                    f"SD6_CLOUD_MANIFEST_SHA256='{digest}'\nSD6_CLOUD_IMAGE='{image_id}'\n",
-                )
-        finally:
-            shutil.rmtree(candidate)
-    enable_cloud_capability(dev)
-    print(
-        "Offline cloud policy verified and capability synchronized through the guarded provider transition. "
-        "Deployment default unchanged; submissions remain paused. No Azure request."
-    )
-
-
-def configure(dev, source):
-    dev.check()
-    settings = json.loads(Path(source).read_text())
-    if set(settings) != {"endpoint", "resource_alias", "key_file", "pricing_tier"}:
-        raise RuntimeError(
-            "Azure settings require endpoint, resource_alias, key_file and pricing_tier only"
-        )
-    from urllib.parse import urlsplit
-
-    endpoint = urlsplit(settings["endpoint"])
-    if (
-        endpoint.scheme != "https"
-        or not endpoint.hostname
-        or endpoint.port not in {None, 443}
-        or endpoint.username
-        or endpoint.password
-        or endpoint.path not in {"", "/"}
-        or endpoint.query
-        or endpoint.fragment
-        or settings["pricing_tier"] not in {"F0", "S0"}
-    ):
-        raise RuntimeError("Invalid Azure endpoint or tier")
-    key = Path(settings["key_file"])
-    if (
-        not key.is_absolute()
-        or key.is_symlink()
-        or not key.is_file()
-        or key.stat().st_uid != os.getuid()
-        or key.resolve().is_relative_to(dev.REPO)
-        or key.stat().st_mode & 0o007
-    ):
-        raise RuntimeError(
-            "Provide an existing owner-only key file outside the checkout; no key values"
-        )
-    if (dev.STATE / "azure.env").exists():
-        raise RuntimeError(
-            "Existing Azure configuration retained; review it without automatic replacement"
-        )
-    granted = False
-    if key.stat().st_mode & 0o070:
-        acl = dev.run(["getfacl", "-cp", "--numeric", str(key)]).decode().splitlines()
-        allowed = {
-            "user::rw-",
-            "user::r--",
-            "user:1654:r--",
-            "group::---",
-            "mask::r--",
-            "other::---",
-            "",
-        }
-        if not {"user:1654:r--", "group::---", "other::---"}.issubset(acl) or any(
-            line not in allowed for line in acl
-        ):
-            raise RuntimeError(
-                "Azure key has unapproved group/named-user permissions; existing key preserved"
-            )
-        granted = True
-    if not granted:
-        dev.grant(key, 1654, "r")
-    values = {
-        "SD6_AZURE_KEY_FILE": key,
-        "Ocr__Provider": "azure-document-intelligence",
-        "AzureDocumentIntelligence__Endpoint": settings["endpoint"].rstrip("/") + "/",
-        "AzureDocumentIntelligence__AllowedEndpointHosts__0": endpoint.hostname,
-        "AzureDocumentIntelligence__ResourceAlias": settings["resource_alias"],
-        "AzureDocumentIntelligence__SubmissionTimeoutSeconds": 15,
-        "AzureDocumentIntelligence__RequestTimeoutSeconds": 15,
-        "AzureDocumentIntelligence__MaximumExecutionSeconds": 120,
-        "AzureDocumentIntelligence__ApiKeyFile": "/run/ocr-signing/azure-api-key",
-        "CloudExecution__PricingTier": settings["pricing_tier"],
-        "CloudExecution__SubmissionPaused": "true",
-        "CloudExecution__ReservationBytes": 67108864,
-        "CheckpointStorage__MaximumRetainedBytes": 1073741824,
-        "CheckpointStorage__MaximumBytesPerExecution": 67108864,
-        "CheckpointStorage__MaximumPayloadBytes": 20971520,
-        "CheckpointStorage__TerminalRetentionSeconds": 86400,
-        "DocumentProcessing__MaximumInputBytes": 20971520,
-        "DocumentProcessing__MaximumTextBytes": 2097152,
-        "DocumentProcessing__ContractsRoot": "/app/contracts",
-        "DocumentProcessing__MaximumDecodedPixels": 25000000,
-        "DocumentProcessing__ExtractionScript": "/app/Engines/process_multiformat.py",
-        "DocumentProcessing__ImagePreparationScript": "/app/Engines/prepare_multiformat.py",
-        "DocumentProcessing__PdfAssemblyScript": "/app/cloud_pdf.py",
-        "DocumentProcessing__TikaEndpoint": "https://ocr-converters:8443/tika/",
-        "DocumentProcessing__GotenbergEndpoint": "https://ocr-converters:8443/gotenberg/",
-    }
-    dev.env_file("azure.env", values)
-    print(
-        "Azure configured with submission paused. No resource, request or stack action performed."
-    )
-
-
-def measure(dev):
-    prepare_cloud(dev)
-
-
 def measured_pin(dev, config):
     directory = accepted_policy(dev)
     pin = config["services"]["ocr-service"]["environment"].get(
@@ -586,56 +217,13 @@ def measured_pin(dev, config):
         != pin
     ):
         raise RuntimeError(
-            "Missing or mismatched measured cloud manifest; run prepare-cloud.sh"
+            "Missing or mismatched retained cloud manifest; preserve state for reviewed recovery"
         )
     saved = dev.example(directory / "cloud-image.env")["SD6_CLOUD_IMAGE"]
     if resolve_image_id(dev, config["services"]["ocr-service"]["image"]) != saved:
         raise RuntimeError(
             "Cloud runtime immutable image differs from accepted image binding; explicit refresh required"
         )
-
-
-def submissions(dev, config, paused):
-    dev.check()
-    if not paused:
-        dev.measured_pin(config)
-        if dev.selected_provider() != "azure-document-intelligence":
-            raise RuntimeError("Azure selection required for new submissions")
-    path = dev.STATE / "azure.env"
-    validate_private(dev, path)
-    content, count = re.subn(
-        r"(?m)^CloudExecution__SubmissionPaused=.*$",
-        "CloudExecution__SubmissionPaused='" + str(paused).lower() + "'",
-        path.read_text(),
-    )
-    if count != 1:
-        raise RuntimeError(
-            "Missing or ambiguous submission gate; configuration preserved"
-        )
-    atomic_write(path, content)
-    if dev.cloud_recovery_enabled():
-        dev.claim()
-        running = dev.docker(*dev.compose("ps", "-q", "ocr-service")).strip()
-        if running:
-            dev.docker(
-                *dev.compose(
-                    "up",
-                    "-d",
-                    "--no-deps",
-                    "--force-recreate",
-                    "--no-build",
-                    "--pull",
-                    "never",
-                    "--wait",
-                    "ocr-service",
-                ),
-                show=True,
-            )
-    print(
-        "New Azure submissions paused; saved-operation recovery remains configured."
-        if paused
-        else "New Azure submissions explicitly enabled for authorized synthetic work; pause afterward."
-    )
 
 
 def validate_runtime(dev):

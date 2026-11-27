@@ -37,6 +37,7 @@ COPY --chmod=755 docker/azure/verify-pdfa.sh /usr/local/bin/ocr-verapdf
 COPY --from=dotnet-runtime /usr/share/dotnet /usr/share/dotnet
 ENV PATH="/opt/ocr/bin:/usr/share/dotnet:/usr/local/bin:/usr/bin:/bin" DOTNET_ROOT=/usr/share/dotnet PYTHONDONTWRITEBYTECODE=1 OMP_THREAD_LIMIT=1
 WORKDIR /app
+RUN install -d -m 0700 -o 1654 -g 1654 /var/ocr-secrets
 USER 1654:1654
 
 FROM build AS migration-build

@@ -2,20 +2,23 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import sys
 
 from cloud_onboarding import (
-    accepted_policy,
-    atomic_write,
-    measured_pin,
-    preparation_lock,
     resolve_image_id,
     validate_private,
 )
 
 
 def paperless_integration(dev):
-    repository = Path(os.environ.get("SD6_PAPERLESS_REPOSITORY", str(dev.REPO.parent / "paperless-ngx"))).expanduser().resolve()
+    repository = (
+        Path(
+            os.environ.get(
+                "SD6_PAPERLESS_REPOSITORY", str(dev.REPO.parent / "paperless-ngx")
+            )
+        )
+        .expanduser()
+        .resolve()
+    )
     script = repository / "scripts/docker/deployment.py"
     if not script.is_file():
         return None
@@ -125,127 +128,12 @@ def verify_application_update(dev, config):
     if actual != intended and scalar(
         dev,
         "SELECT (SELECT count(*) FROM ocr_service.jobs WHERE state <> 'completed') + "
-        "(SELECT count(*) FROM ocr_service.outbox WHERE published_at IS NULL)",
+        "(SELECT count(*) FROM ocr_service.outbox WHERE published_at IS NULL) + "
+        "(SELECT count(*) FROM ocr_service.provider_executions WHERE requires_review)",
     ):
         raise RuntimeError(
             "Unfinished work remains bound to the running image; drain it before application upgrades",
         )
-
-
-def select_provider(dev, target, *, enable_cloud=False):
-    dev.check()
-    dev.claim()
-    with preparation_lock(dev):
-        target = dev.selected_provider() if target is None else target
-        previous = dev.provider_selection()
-        recovery = (
-            dev.cloud_recovery_enabled()
-            or target == "azure-document-intelligence"
-            or enable_cloud
-        )
-        if recovery:
-            accepted_policy(dev)
-        config = dev.model(provider=target, recovery=recovery)
-        if recovery:
-            measured_pin(dev, config)
-        local_model = dev.model(local_only=True)
-        dev.measured_pin(local_model)
-        if (target == "azure-document-intelligence" or enable_cloud) and (
-            dev.example(dev.STATE / "azure.env")
-            .get("CloudExecution__SubmissionPaused", "")
-            .lower()
-            != "true"
-        ):
-            raise RuntimeError("Pause new Azure submissions before selecting Azure")
-        paperless = paperless_integration(dev)
-        worker = running(dev, "ocr-service")
-        transition = dev.STATE / "provider-transition.json"
-        record = {"version": 1, "provider": target, "azure_recovery": recovery}
-        if (
-            previous == record
-            and not enable_cloud
-            and dev.provider_selection_path().exists()
-            and not transition.exists()
-        ):
-            print("Provider selection already matches; configuration preserved.")
-            return
-        resume = {}
-        if transition.exists():
-            validate_private(dev, transition)
-            resume = json.loads(transition.read_text())
-        require_idle(dev)
-        web = require_paperless_idle(paperless) if paperless is not None else False
-        restart_worker = bool(worker) or resume.get("worker_running", False)
-        restart_paperless = bool(web) or resume.get("paperless_running", False)
-        atomic_write(
-            transition,
-            json.dumps(
-                {
-                    "version": 1,
-                    "previous": previous,
-                    "target": record,
-                    "stage": "prepared",
-                    "worker_running": restart_worker,
-                    "paperless_running": restart_paperless,
-                },
-            )
-            + "\n",
-        )
-        try:
-            if web:
-                paperless.docker(*paperless.compose("stop", "acl", "webserver"))
-            if worker:
-                dev.docker(*dev.compose_without_azure("stop", "ocr-service"))
-            atomic_write(dev.STATE / "provider.json", json.dumps(record) + "\n")
-            if paperless is not None:
-                dev.run(
-                    [
-                        sys.executable,
-                        str(paperless.REPO / "scripts/docker/integrate.py"),
-                        "--refresh-provider",
-                    ],
-                )
-            if restart_worker:
-                dev.docker(
-                    *dev.compose(
-                        "up",
-                        "-d",
-                        "--no-deps",
-                        "--force-recreate",
-                        "--no-build",
-                        "--pull",
-                        "never",
-                        "--wait",
-                        "ocr-service",
-                    ),
-                    show=True,
-                )
-            if restart_paperless and paperless is not None:
-                paperless.docker(
-                    *paperless.compose(
-                        "up",
-                        "-d",
-                        "--no-deps",
-                        "--force-recreate",
-                        "--no-build",
-                        "--pull",
-                        "never",
-                        "--wait",
-                        "acl",
-                        "webserver",
-                    ),
-                    show=True,
-                )
-            transition.unlink()
-        except (RuntimeError, OSError, ValueError):
-            raise RuntimeError(
-                "Provider transition incomplete; applications remain gated. Rerun the selection command; state, credentials and jobs are retained",
-            ) from None
-    print(
-        "Selected "
-        + target
-        + ". Retained jobs keep their provider; Azure submission authorization is unchanged.",
-    )
 
 
 def require_stopped_applications(dev):
@@ -305,7 +193,8 @@ def verify_policy_refresh(dev):
         dev,
         "SELECT (SELECT count(*) FROM ocr_service.jobs WHERE state <> 'completed') + "
         "(SELECT count(*) FROM ocr_service.provider_executions WHERE requires_review OR phase NOT IN ('result_ready','failed','terminal')) + "
-        "(SELECT count(*) FROM ocr_service.outbox WHERE published_at IS NULL)",
+        "(SELECT count(*) FROM ocr_service.outbox WHERE published_at IS NULL) + "
+        "(SELECT count(*) FROM ocr_service.provider_executions WHERE requires_review)",
     )
     if count:
         raise RuntimeError(
@@ -424,7 +313,7 @@ def verify_empty_request_stream(dev, *, allow_missing=False):
     except (RuntimeError, OSError, ValueError):
         raise RuntimeError(
             "Broker verification failed (TLS/authentication, network, probe permissions or tooling unavailable); "
-            "with applications stopped, run cloud.sh prepare-policy-probe to apply the restricted probe identity. "
+            "with applications stopped, run python3 scripts/docker/deployment.py prepare-policy-probe to apply the restricted probe identity. "
             "Retain the broker volume and private inputs. Private output suppressed",
         ) from None
     verify_request_group(
@@ -432,4 +321,28 @@ def verify_empty_request_stream(dev, *, allow_missing=False):
         values["Broker__RequestStream"],
         values["Broker__RequestGroup"],
         allow_missing=allow_missing,
+    )
+
+
+def pause_runtime_submissions(dev):
+    dev.claim()
+    query = "BEGIN; SELECT pg_advisory_xact_lock(1966656837); UPDATE ocr_service.azure_configuration SET authorized=false,revision=revision+1 WHERE singleton; COMMIT;"
+    dev.docker(
+        *dev.compose_without_azure(
+            "exec",
+            "-T",
+            "ocr-db",
+            "psql",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-U",
+            "ocr_admin",
+            "-d",
+            "ocr",
+            "-c",
+            query,
+        )
+    )
+    print(
+        "New Cloud admission paused; retained jobs and credentials preserved. Reauthorize through Paperless UI."
     )

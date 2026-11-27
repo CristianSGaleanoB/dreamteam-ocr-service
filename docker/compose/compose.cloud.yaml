@@ -8,8 +8,8 @@ services:
     env_file:
       - ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}/azure.env
     environment:
-      Ocr__Provider: ${SD6_OCR_PROVIDER:-azure-document-intelligence}
-      Ocr__CloudEnabled: 'true'
+      Ocr__Provider: local
+      Ocr__CloudEnabled: 'false'
       Ocr__AllowedProviders__0: local
       Ocr__AllowedProviders__1: azure-document-intelligence
       Ocr__PolicyManifestPath: /run/ocr-policy/cloud-manifest.json

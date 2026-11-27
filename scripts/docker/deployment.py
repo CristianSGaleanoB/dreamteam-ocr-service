@@ -19,28 +19,32 @@ from types import SimpleNamespace
 from operation_lock import locked
 
 REPO = Path(__file__).resolve().parents[2]
-COMPONENT = 'ocr'
+COMPONENT = "ocr"
 identity = hashlib.sha256(str(REPO).encode()).hexdigest()[:12]
 state_root = (
     Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "sd6"
 )
 # Provider selection (local / azure-document-intelligence) reuses the same
 # state directory, project, database, broker and Keycloak.
-CLOUD_CONFIG = (
-    Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "sd6-azure"
-)
 STATE = (
-    Path(os.environ.get("SD6_OCR_STATE", os.environ.get("SD6_OCR_DEV_STATE", str(state_root / ("ocr-" + identity)))))
+    Path(
+        os.environ.get(
+            "SD6_OCR_STATE",
+            os.environ.get("SD6_OCR_DEV_STATE", str(state_root / ("ocr-" + identity))),
+        )
+    )
     .expanduser()
     .resolve()
 )
 recorded_project = "ocr"
 if (STATE / "ready.json").is_file():
     recorded_project = json.loads((STATE / "ready.json").read_text()).get(
-        "project", "sd6-ocr-dev",
+        "project",
+        "sd6-ocr-dev",
     )
 PROJECT = os.environ.get(
-    "SD6_OCR_PROJECT", os.environ.get("SD6_OCR_DEV_PROJECT", recorded_project),
+    "SD6_OCR_PROJECT",
+    os.environ.get("SD6_OCR_DEV_PROJECT", recorded_project),
 )
 if not re.fullmatch(r"[a-z0-9][a-z0-9_-]+", PROJECT):
     raise RuntimeError("Invalid OCR Compose project identity")
@@ -56,11 +60,21 @@ SERVICES = [
     "ocr-service",
 ]
 
-RESOURCE_VOLUMES = ['ocr-database', 'g5-broker-data', 'iam-data']
-RESOURCE_NETWORKS = ['iam', 'g5', 'ocr-database', 'iam-database', 'conversion', 'tika-conversion', 'gotenberg-conversion']
+RESOURCE_VOLUMES = ["ocr-database", "g5-broker-data", "iam-data"]
+RESOURCE_NETWORKS = [
+    "iam",
+    "g5",
+    "ocr-database",
+    "iam-database",
+    "conversion",
+    "tika-conversion",
+    "gotenberg-conversion",
+]
 RESOURCE_PROJECT = recorded_project
 if (STATE / "ready.json").is_file():
-    RESOURCE_PROJECT = json.loads((STATE / "ready.json").read_text()).get("retained_project", PROJECT)
+    RESOURCE_PROJECT = json.loads((STATE / "ready.json").read_text()).get(
+        "retained_project", PROJECT
+    )
 else:
     RESOURCE_PROJECT = PROJECT
 
@@ -129,7 +143,12 @@ def compose_without_azure(*args):
     if (STATE / "network-plan.json").exists():
         command += ["-f", str(STATE / "network-plan.json")]
     if (STATE / "retained-resources.env").is_file():
-        command += ["--env-file", str(STATE / "retained-resources.env"), "-f", str(REPO / "docker/compose/compose.retained-resources.yaml")]
+        command += [
+            "--env-file",
+            str(STATE / "retained-resources.env"),
+            "-f",
+            str(REPO / "docker/compose/compose.retained-resources.yaml"),
+        ]
     return command + list(args)
 
 
@@ -225,7 +244,12 @@ def compose(*args, provider=None, recovery=None):
     if cloud:
         command += ["-f", str(REPO / "docker/compose/compose.cloud.yaml")]
     if (STATE / "retained-resources.env").is_file():
-        command += ["--env-file", str(STATE / "retained-resources.env"), "-f", str(REPO / "docker/compose/compose.retained-resources.yaml")]
+        command += [
+            "--env-file",
+            str(STATE / "retained-resources.env"),
+            "-f",
+            str(REPO / "docker/compose/compose.retained-resources.yaml"),
+        ]
     return command + list(args)
 
 
@@ -233,7 +257,9 @@ def docker(*args, show=False, provider=None, data=None, operation="Docker operat
     settings = environment()
     if provider is not None:
         settings["SD6_OCR_PROVIDER"] = provider
-    result = subprocess.run(args, env=settings, input=data, capture_output=True, check=False)
+    result = subprocess.run(
+        args, env=settings, input=data, capture_output=True, check=False
+    )
     if result.returncode:
         raise RuntimeError(
             f"{operation} failed (exit {result.returncode}; resolved configuration and private output suppressed)"
@@ -330,6 +356,7 @@ def setup():
         raise RuntimeError("Keep generated state outside the repository")
     if STATE.exists():
         check()
+        ensure_administration_inputs()
         print("Existing configuration preserved: " + str(STATE))
         return
     if any(c in str(STATE) for c in ["'", "\n", "\r"]):
@@ -401,6 +428,7 @@ def setup():
         ("valkey", "g5-broker"),
         ("keycloak", "keycloak"),
         ("acl", "acl"),
+        ("worker", "ocr-service"),
         ("converters", "ocr-converters"),
     ]:
         certificate(directory, host)
@@ -459,6 +487,7 @@ def setup():
     }
     for directory, credential in [("acl", "acl-broker"), ("worker", "worker-broker")]:
         write(f"inputs/{directory}/broker-password", credentials[credential])
+    write("inputs/acl/policy-oauth-secret", credentials["acl-oauth"])
     write("inputs/postgres/admin-password", credentials["admin"])
     write(
         "inputs/postgres/postgresql.conf",
@@ -607,8 +636,13 @@ def check():
             "Private state directory must be owned by this user and mode 0700"
         )
     migration = STATE / "project-migration.json"
-    if migration.exists() and json.loads(migration.read_text()).get("phase") in {"pending", "restoring"}:
-        raise RuntimeError("Project metadata migration interrupted; use migrate-project.sh --rollback before operation")
+    if migration.exists() and json.loads(migration.read_text()).get("phase") in {
+        "pending",
+        "restoring",
+    }:
+        raise RuntimeError(
+            "Project metadata migration interrupted; use migrate-project.sh --rollback before operation"
+        )
     record = json.loads(marker.read_text())
     if record.get("project", "sd6-ocr-dev") != PROJECT:
         raise RuntimeError(
@@ -675,8 +709,11 @@ def check():
             )
     # Validate provider selection if present.
     selected_provider()
-    if (STATE / "network-plan.json").exists() or (STATE / "network-plan.json").is_symlink():
+    if (STATE / "network-plan.json").exists() or (
+        STATE / "network-plan.json"
+    ).is_symlink():
         import network_configuration
+
         network_configuration.load_plan(SimpleNamespace(STATE=STATE, run=run))
 
 
@@ -714,7 +751,13 @@ def measured_pin(config):
     ):
         import cloud_onboarding
 
-        cloud_onboarding.measured_pin(sys.modules[__name__], config)
+        if (
+            config["services"]["ocr-service"]["environment"]
+            .get("AzureAdministration__Enabled", "false")
+            .lower()
+            != "true"
+        ):
+            cloud_onboarding.measured_pin(sys.modules[__name__], config)
     manifest = STATE / "build/multiformat-manifest.json"
     pin = config["services"]["ocr-service"]["environment"].get(
         "Engine__MultiformatManifestSha256", ""
@@ -731,6 +774,7 @@ def measured_pin(config):
 def claim():
     if RESOURCE_PROJECT != PROJECT:
         from project_migration import verify_resources, verify_writers
+
         verify_resources(sys.modules[__name__], RESOURCE_PROJECT)
         verify_writers(sys.modules[__name__], RESOURCE_PROJECT, PROJECT)
     """Refuse foreign project resources instead of adopting them."""
@@ -766,16 +810,43 @@ def claim():
         write("docker-owned", str(REPO))
 
 
+def ensure_administration_inputs():
+    certificate_path = STATE / "inputs/worker/server.crt"
+    key_path = STATE / "inputs/worker/server.key"
+    if certificate_path.exists() != key_path.exists():
+        raise RuntimeError(
+            "Incomplete administrative TLS material; existing files preserved"
+        )
+    if not certificate_path.exists():
+        certificate("worker", "ocr-service")
+        grant(key_path, 1654, "r")
+        grant(STATE / "inputs/worker", 1654, "rx")
+    secret = STATE / "inputs/acl/policy-oauth-secret"
+    if not secret.exists():
+        write(
+            "inputs/acl/policy-oauth-secret",
+            example(STATE / "iam.env")["KEYCLOAK_ACL_CLIENT_SECRET"],
+        )
+        grant(secret, 1654, "r")
+    import cloud_onboarding
+
+    cloud_onboarding.validate_private(
+        sys.modules[__name__], key_path, transport="r--", require_transport=True
+    )
+    cloud_onboarding.validate_private(
+        sys.modules[__name__], secret, transport="r--", require_transport=True
+    )
+    if certificate_path.is_symlink() or not certificate_path.is_file():
+        raise RuntimeError("Administrative TLS certificate must be an ordinary file")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "action",
         choices=[
             "setup",
-            "setup-cloud",
-            "prepare-cloud",
             "prepare-policy-probe",
-            "azure-config",
             "config",
             "build",
             "up",
@@ -784,33 +855,15 @@ def main():
             "stop",
             "paths",
             "project",
-            "resume-submissions",
             "pause-submissions",
-            "select-local",
-            "select-azure",
             "stop-apps",
         ],
     )
-    parser.add_argument("--settings")
-    parser.add_argument("--refresh-policy", action="store_true")
-    parser.add_argument("--authorize-synthetic-submissions", action="store_true")
     args = parser.parse_args()
-    if args.action == "setup-cloud":
-        import cloud_onboarding
-
-        cloud_onboarding.setup_cloud(sys.modules[__name__], args.settings)
-        return
     if args.action == "prepare-policy-probe":
         import provider_selection
 
         provider_selection.prepare_policy_probe(sys.modules[__name__])
-        return
-    if args.action == "prepare-cloud":
-        import cloud_onboarding
-
-        cloud_onboarding.prepare_cloud(
-            sys.modules[__name__], refresh=args.refresh_policy
-        )
         return
     if args.action == "setup":
         setup()
@@ -820,15 +873,6 @@ def main():
         return
     if args.action == "project":
         print(PROJECT)
-        return
-    if args.action == "azure-config":
-        if not args.settings:
-            raise RuntimeError(
-                "azure-config requires --settings pointing to a nonsecret JSON settings file"
-            )
-        import cloud_onboarding
-
-        cloud_onboarding.configure(sys.modules[__name__], args.settings)
         return
     if args.action == "build":
         check()
@@ -840,39 +884,23 @@ def main():
 
         provider_selection.stop_applications(sys.modules[__name__])
         return
-    if args.action in {"select-local", "select-azure"}:
+    if args.action == "pause-submissions":
+        check()
         import provider_selection
 
-        provider_selection.select_provider(
-            sys.modules[__name__],
-            "local" if args.action == "select-local" else "azure-document-intelligence",
-        )
-        return
-    if args.action == "resume-submissions" and not args.authorize_synthetic_submissions:
-        raise RuntimeError(
-            "Explicit --authorize-synthetic-submissions is required; configuration alone grants no permission"
-        )
-    if args.action == "pause-submissions":
-        import cloud_onboarding
-
-        cloud_onboarding.submissions(sys.modules[__name__], None, True)
+        provider_selection.pause_runtime_submissions(sys.modules[__name__])
         return
     if args.action == "up":
         check()
+        ensure_administration_inputs()
         claim()
         import network_configuration
+
         network_configuration.ensure(sys.modules[__name__])
     config = model(local_only=True) if args.action == "build" else model()
     if args.action == "config":
         return
     claim()
-    if args.action in {"resume-submissions", "pause-submissions"}:
-        import cloud_onboarding
-
-        cloud_onboarding.submissions(
-            sys.modules[__name__], config, args.action == "pause-submissions"
-        )
-        return
     if args.action == "build":
         docker(
             *compose_without_azure(
@@ -946,6 +974,16 @@ def main():
             ),
             show=True,
         )
+        import iam_configuration
+
+        try:
+            iam_configuration.verify(sys.modules[__name__])
+        except RuntimeError:
+            raise RuntimeError(
+                "Azure IAM scopes are unavailable. Existing realms need the additive upgrade: "
+                "./scripts/docker/upgrade-iam.sh --admin-token-file /absolute/private/operator-token. "
+                "Use an authorized Keycloak administrator token; do not reset the realm."
+            ) from None
         docker(
             *compose(
                 "--profile",
@@ -961,7 +999,7 @@ def main():
         )
         # Stateful base services and conversion dependencies keep their existing
         # containers. The two stateless application containers are force-recreated
-        # (the same safe mechanism used by select-local/select-azure) so they always
+        # so they always
         # run the freshly built unified image that build.sh re-tags as
         # the project-scoped OCR image. Without this, --no-recreate would leave the
         # previous containers on a stale image that predates the cloud Python runtime,
@@ -1002,7 +1040,7 @@ def main():
         measured_pin(config)
         if (STATE / "provider-transition.json").exists():
             raise RuntimeError(
-                "Incomplete provider transition; rerun select-local.sh or select-azure.sh before startup"
+                "Incomplete historical provider transition requires reviewed recovery before startup"
             )
         worker = docker(*compose("ps", "-q", "ocr-service")).decode().strip()
         if worker:
@@ -1033,9 +1071,11 @@ def main():
                 .decode()
                 .strip()
             )
-            if provider != selected_provider():
+            if provider != config["services"]["ocr-service"].get("environment", {}).get(
+                "Ocr__Provider", "local"
+            ):
                 raise RuntimeError(
-                    "Running worker provider differs from selection; finish the provider transition"
+                    "Running worker provider differs from resolved deployment configuration; recreate the application"
                 )
         docker(*compose("ps", "--all"), show=True)
         for name in SERVICES:

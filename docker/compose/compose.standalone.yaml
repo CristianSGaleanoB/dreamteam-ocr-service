@@ -36,11 +36,32 @@ services:
       Trust__Enabled: 'true'
       Artifacts__Enabled: 'true'
       Engine__Profile: General
+      AzureAdministration__Enabled: 'true'
+      Ocr__AllowedProviders__0: local
+      Ocr__AllowedProviders__1: azure-document-intelligence
+      AzureAdministration__KeyRingPath: /var/ocr-secrets
+      Diagnostics__Enabled: 'true'
+      AzureDocumentIntelligence__SubmissionTimeoutSeconds: '15'
+      AzureDocumentIntelligence__RequestTimeoutSeconds: '15'
+      AzureDocumentIntelligence__MaximumExecutionSeconds: '120'
+      ASPNETCORE_URLS: http://+:8080;https://+:8443
+      Kestrel__Certificates__Default__Path: /run/ocr-worker/server.crt
+      Kestrel__Certificates__Default__KeyPath: /run/ocr-worker/server.key
+      DocumentProcessing__MaximumInputBytes: '20971520'
+      DocumentProcessing__MaximumTextBytes: '2097152'
+      DocumentProcessing__MaximumDecodedPixels: '25000000'
+      DocumentProcessing__ContractsRoot: /app/contracts
+      DocumentProcessing__ExtractionScript: /app/Engines/process_multiformat.py
+      DocumentProcessing__ImagePreparationScript: /app/Engines/prepare_multiformat.py
+      DocumentProcessing__PdfAssemblyScript: /app/cloud_pdf.py
+      DocumentProcessing__TikaEndpoint: https://ocr-converters:8443/tika/
+      DocumentProcessing__GotenbergEndpoint: https://ocr-converters:8443/gotenberg/
       Engine__PreparationExecutable: /opt/ocr/bin/python
       Engine__PreparationScript: /app/Engines/prepare_image.py
       Engine__ManifestPath: /app/contracts/engine-manifest-image.compatibility-v4.json
       Engine__ManifestSha256: e45d77e84c09faf22fea6d79533451a375922ea1ddb3833f989ec963ecfb320e
     volumes:
+      - azure-keyring:/var/ocr-secrets
       - ../manifests/engine-manifest-image.compatibility-v4.json:/app/contracts/engine-manifest-image.compatibility-v4.json:ro
   ocr-db:
     labels: *runtime-labels
@@ -107,3 +128,4 @@ volumes:
   ocr-database: {labels: *runtime-labels}
   g5-broker-data: {labels: *runtime-labels}
   iam-data: {labels: *runtime-labels}
+  azure-keyring: {labels: *runtime-labels}

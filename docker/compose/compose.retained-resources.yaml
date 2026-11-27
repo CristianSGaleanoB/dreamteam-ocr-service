@@ -1,6 +1,7 @@
 # Existing installations only: physical resources remain owned by their original project.
 # Load last, after the generated network plan. Never use for a fresh installation.
 volumes: !override
+  azure-keyring: {name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_azure-keyring"}
   ocr-database: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_ocr-database"}
   g5-broker-data: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_g5-broker-data"}
   iam-data: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_iam-data"}
