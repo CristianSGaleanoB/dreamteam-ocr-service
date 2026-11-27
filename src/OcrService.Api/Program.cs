@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OcrService.Application.Jobs;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -14,6 +15,7 @@ using PaperlessAcl.Contracts;
 using OcrService.Infrastructure.Providers;
 using OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
 
+// Container probes query the running host; they do not construct processing dependencies.
 if (args.Length == 1 && args[0] is "--probe-liveness" or "--probe-readiness")
 {
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
@@ -27,6 +29,8 @@ if (args.Length == 1 && args[0] is "--probe-liveness" or "--probe-readiness")
     return;
 }
 
+// Offline measurement is a separate startup mode: it hashes the configured implementation
+// without reading the provider credential or starting request workers.
 var builder = WebApplication.CreateBuilder(args);
 if (builder.Configuration["cloud-manifest-output"] is { } manifestOutput)
 {
@@ -45,9 +49,9 @@ if (builder.Configuration["cloud-manifest-output"] is { } manifestOutput)
 builder.Logging.AddJsonConsole();
 builder.Services.AddHealthChecks();
 builder.Services.AddOpenApi();
+// Optional Azure capability is composed alongside Local. Each admitted request retains its
+// manifest-bound provider; the administrative default does not rewrite accepted work.
 builder.Services.AddCloudProvider(builder.Configuration);
-if (!ProviderServices.IsCloud(builder.Configuration))
-{
 builder.Services.AddOptions<EngineOptions>()
     .BindConfiguration("Engine")
     .PostConfigure(options =>
@@ -64,18 +68,20 @@ builder.Services.AddOptions<EngineOptions>()
     .ValidateOnStart();
 builder.Services.AddSingleton<EventContracts>(provider =>
     CanonicalCatalog.LoadEventContracts(provider.GetRequiredService<IOptions<EngineOptions>>().Value.ContractsRoot));
-    builder.Services.TryAddSingleton<G5Contracts>(provider =>
+    builder.Services.TryAddSingleton<OcrEventContracts>(provider =>
     {
         var options = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
 
-        return new G5Contracts(
+        return new OcrEventContracts(
             CanonicalCatalog.Verify(options.ContractsRoot),
             options.ManifestSha256,
             options.MultiformatEnabled ? options.MultiformatManifestSha256 : null);
     });
 
-    builder.Services.TryAddSingleton<G5JobEventContracts>();
+    builder.Services.TryAddSingleton<OcrJobEventContracts>();
 builder.Services.AddSingleton(provider => new EngineProcessRunner(provider.GetRequiredService<IOptions<EngineOptions>>().Value));
+// Local document routes reuse the measured PDF engine and dedicated conversion dependencies.
+// The Application boundary validates options/results; these adapters own actual tool I/O.
 builder.Services.AddSingleton<IOcrEngine>(provider =>
 {
     var options = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
@@ -102,7 +108,8 @@ builder.Services.AddSingleton<IOcrProcessor>(provider => new OcrProcessor(
     provider.GetRequiredService<IOcrEngine>(),
     provider.GetRequiredService<EventContracts>(),
     provider.GetRequiredService<IOptions<EngineOptions>>().Value));
-}
+// The request worker and outbox publisher own asynchronous processing/result delivery.
+// HTTP exposes health and optionally protected status, never another result or submission path.
 builder.Services.AddOcrMessaging(builder.Configuration);
 builder.Services.AddOcrArtifacts(builder.Configuration);
 var diagnostics = builder.Services.AddOcrDiagnostics(builder.Configuration);
@@ -133,4 +140,5 @@ if (diagnostics) app.MapOcrDiagnostics();
 
 app.Run();
 
+/// <summary>Composition-root entry point exposed as a partial type for host verification.</summary>
 public partial class Program { }

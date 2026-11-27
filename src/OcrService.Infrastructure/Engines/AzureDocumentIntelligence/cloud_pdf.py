@@ -1,3 +1,11 @@
+"""Independent bounded cloud PDF/raster utilities without local OCR initialization.
+
+CLI operations guard PDF signatures/encryption, estimate raster capacity, inspect
+images, prepare image PDFs, assemble Force renditions and merge selected pages.
+Utility failures exit with code 2; signature rejection exits with code 3. These
+checks do not by themselves establish PDF/A conformance or publish public artifacts.
+"""
+
 import sys
 import json
 import math
@@ -10,6 +18,17 @@ from PIL import ImageOps
 
 
 def assemble(directory, output, expected, maximum_pixels, maximum_bytes):
+    """Assemble the exact ordered Force raster-page set into a bounded private PDF.
+
+    Validates each page image against the pixel limit and writes no public artifact.
+
+    Args:
+        directory: Caller-owned private workspace.
+        output: Private output path in the caller-owned workspace.
+        expected: Exact number of raster pages required by preparation.
+        maximum_pixels: Finite decoded-pixel limit for each inspected raster page.
+        maximum_bytes: Finite assembled PDF byte limit.
+    """
     paths = list(Path(directory).glob("force-page-*.png"))
     paths.sort(key=lambda path: int(path.stem.rsplit("-", 1)[1]))
     if len(paths) != expected:
@@ -27,6 +46,21 @@ def assemble(directory, output, expected, maximum_pixels, maximum_bytes):
 
 
 def prepare_image(source, output, media, pixel_limit, frame_limit, byte_limit, requested_dpi, mode):
+    """Convert supported image frames into a private cloud rendition without importing OCRmyPDF.
+
+    Checks detected format, frame count and aggregate pixels, applies orientation
+    and DPI rules, and bounds assembled PDF bytes before exclusive publication.
+
+    Args:
+        source: Original private input path.
+        output: Private output path in the caller-owned workspace.
+        media: Declared source media type whose detected format must match.
+        pixel_limit: Finite aggregate decoded-pixel bound supplied by the caller.
+        frame_limit: Maximum accepted source frame count.
+        byte_limit: Maximum generated PDF bytes.
+        requested_dpi: Optional requested image DPI encoded as a CLI string.
+        mode: OCR or Off rendition semantics selected by the saved request.
+    """
     import pillow_heif
 
     pillow_heif.register_heif_opener()
@@ -63,7 +97,19 @@ def prepare_image(source, output, media, pixel_limit, frame_limit, byte_limit, r
             paths.append(str(path))
 
     class BoundedOutput(io.BytesIO):
+        """Bound the in-memory cloud image-to-PDF output."""
         def write(self, data):
+            """Reject bytes that would exceed the cloud rendition limit.
+
+            Args:
+                data: Bytes requested by the PDF writer.
+
+            Returns:
+                Number of bytes accepted by the underlying file or memory buffer.
+
+            Raises:
+                ValueError: The write would exceed the configured output byte limit.
+            """
             if self.tell() + len(data) > maximum_bytes:
                 raise ValueError()
             return super().write(data)

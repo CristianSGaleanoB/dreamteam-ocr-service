@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,16 +10,35 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Infrastructure.Engines;
 
+/// <summary>Routes independent local document extraction/conversion and wraps the local PDF OCR engine.</summary>
+/// <param name="pdfEngine">Wrapped local PDF OCR engine retained for PDF/JPEG and prepared renditions.</param>
+/// <param name="settings">Local multiformat utility locations, document bounds and dependency endpoints.</param>
+/// <param name="dependencies">Dedicated bounded extraction and conversion adapters.</param>
 public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settings, DocumentDependencies dependencies) : IOcrEngine, IDisposable
 {
+    /// <summary>Bounds concurrent multiformat document workspaces.</summary>
     private readonly SemaphoreSlim concurrency = new(settings.MaximumConcurrency);
+    /// <summary>Bounded helper-process execution using the measured local runtime.</summary>
     private readonly EngineProcessRunner runner = new(settings);
 
+    /// <summary>Combines enabled multiformat media support with the wrapped PDF engine's capabilities.</summary>
+    /// <param name="media">Declared original media identity.</param>
+    /// <returns>True when the declared media type has a composed processing route.</returns>
     public bool SupportsMediaType(string media) => settings.MultiformatEnabled && DocumentFormats.Extensions.ContainsKey(media) || pdfEngine.SupportsMediaType(media);
 
+    /// <summary>Processes original document bytes through extraction, conversion or local OCR and validates extraction evidence.</summary>
+    /// <param name="input">Original document bytes supplied for processing.</param>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     public Task<OcrResult> ProcessAsync(byte[] input, OcrOptions options, CancellationToken ct) =>
         ProcessAsync(new OcrInput(input, "application/pdf"), options, ct);
 
+    /// <summary>Processes original document bytes through extraction, conversion or local OCR and validates extraction evidence.</summary>
+    /// <param name="input">Original document bytes and their declared media type.</param>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     public async Task<OcrResult> ProcessAsync(OcrInput input, OcrOptions options, CancellationToken ct)
     {
         if (options.Document is null) return await pdfEngine.ProcessAsync(input, options, ct);
@@ -154,8 +174,16 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         }
     }
 
+    /// <summary>Finite conversion/extraction response bound derived from source, text and event limits.</summary>
     private int DependencyLimit => (int)Math.Min(int.MaxValue, (long)settings.MaximumInputBytes * 2 + settings.MaximumTextBytes + OcrProtocol.MaximumEventBytes);
 
+    /// <summary>Extracts message text and inline resources and composes header/body archive parts in saved layout order.</summary>
+    /// <param name="input">Original document bytes and their declared media type.</param>
+    /// <param name="original">Held original bytes or private original source path.</param>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="scratch">Caller-owned private processing workspace.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     private async Task<OcrResult> ProcessMail(OcrInput input, string original, OcrOptions options, string scratch, CancellationToken ct)
     {
         if (!options.ProduceArchive) throw Unsupported();
@@ -191,6 +219,14 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         return new(text, archive, new(input.MediaType, date, ReadMetadata(extracted), null, null, pages, pages, "text_extraction"));
     }
 
+    /// <summary>Runs the measured extraction helper and returns a cloned bounded JSON report.</summary>
+    /// <param name="operation">Bounded helper operation selected by the caller.</param>
+    /// <param name="source">Private source stream or path owned by the current operation.</param>
+    /// <param name="media">Declared original media identity.</param>
+    /// <param name="scratch">Caller-owned private processing workspace.</param>
+    /// <param name="timeZone">Saved document time zone for date interpretation.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the cloned bounded JSON extraction report produced by the helper.</returns>
     private async Task<JsonElement> Helper(string operation, string source, string media, string scratch, string timeZone, CancellationToken ct)
     {
         var output = Path.Combine(scratch, Guid.NewGuid().ToString("N") + ".json");
@@ -200,6 +236,11 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         return parsed.RootElement.Clone();
     }
 
+    /// <summary>Invokes the measured Python helper and maps its exit codes to processing failures.</summary>
+    /// <param name="script">Measured Python helper path.</param>
+    /// <param name="arguments">Individual process arguments passed without a shell.</param>
+    /// <param name="scratch">Caller-owned private processing workspace.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     private async Task Run(string script, IReadOnlyList<string> arguments, string scratch, CancellationToken ct)
     {
         var result = await runner.RunAsync(settings.PreparationExecutable, ["-I", "-B", script, .. arguments], scratch, ct);
@@ -211,6 +252,12 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         };
     }
 
+    /// <summary>Checks produced PDF bytes and returns the validated rendition page count, or null when absent.</summary>
+    /// <param name="archive">Optional produced archive bytes to inspect; absence requires no rendition.</param>
+    /// <param name="scratch">Caller-owned private processing workspace.</param>
+    /// <param name="timeZone">Saved document time zone for date interpretation.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the checked archive page count, or null when no archive exists.</returns>
     private async Task<int?> InspectArchive(byte[]? archive, string scratch, string timeZone, CancellationToken ct)
     {
         if (archive is null) return null;
@@ -220,6 +267,9 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         return CheckedPages(await Helper("pdf", path, "application/pdf", scratch, timeZone, ct));
     }
 
+    /// <summary>Requires a positive helper-reported page count within the configured limit.</summary>
+    /// <param name="evidence">Retained preparation or extraction evidence to validate.</param>
+    /// <returns>The positive rendition page count within the configured limit.</returns>
     private int CheckedPages(JsonElement evidence)
     {
         var pages = evidence.GetProperty("pages").GetInt32();
@@ -227,20 +277,33 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         return pages;
     }
 
+    /// <summary>Reads structured helper metadata or rejects invalid evidence.</summary>
+    /// <param name="value">Bounded extraction-helper report containing the metadata array.</param>
+    /// <returns>Source metadata entries separate from canonical document ownership.</returns>
     private static IReadOnlyList<DocumentMetadata> ReadMetadata(JsonElement value) =>
         value.GetProperty("metadata").Deserialize<DocumentMetadata[]>() ?? throw InvalidOutput();
 
+    /// <summary>Reads optional Tika content while rejecting a non-string representation.</summary>
+    /// <param name="value">Validated first Tika result object.</param>
+    /// <returns>Trimmed source text, or an empty string for absent/null content.</returns>
     private static string TikaText(JsonElement value)
     {
         if (!value.TryGetProperty("X-TIKA:content", out var text) || text.ValueKind == JsonValueKind.Null) return "";
         return text.ValueKind == JsonValueKind.String ? text.GetString()!.Trim() : throw InvalidOutput();
     }
 
+    /// <summary>Maps non-content Tika fields to structured document metadata.</summary>
+    /// <param name="value">Validated Tika object whose non-content properties become metadata.</param>
+    /// <returns>Source metadata entries separate from canonical document ownership.</returns>
     private static IReadOnlyList<DocumentMetadata> TikaMetadata(JsonElement value) => value.EnumerateObject()
         .Where(property => property.Name != "X-TIKA:content")
         .Select(property => new DocumentMetadata("", "", property.Name, property.Value.ValueKind == JsonValueKind.Array
             ? property.Value.GetRawText() : property.Value.ToString())).ToArray();
 
+    /// <summary>Selects the first supported creation date from Tika evidence.</summary>
+    /// <param name="value">Validated Tika object containing optional creation-date fields.</param>
+    /// <param name="timeZone">Saved document time zone for date interpretation.</param>
+    /// <returns>The first supported normalized Tika creation date, or null.</returns>
     private static string? TikaDate(JsonElement value, string timeZone)
     {
         foreach (var name in new[] { "dcterms:created", "Creation-Date", "meta:creation-date", "created" })
@@ -249,6 +312,10 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         return null;
     }
 
+    /// <summary>Preserves explicit date offsets or applies the requested time zone to a local source date.</summary>
+    /// <param name="value">Optional source date string to interpret using the saved time zone.</param>
+    /// <param name="timeZone">Saved document time zone for date interpretation.</param>
+    /// <returns>A parseable offset-bearing date string, or null when source date parsing fails.</returns>
     private static string? NormalizeDate(string? value, string timeZone)
     {
         if (value is null) return null;
@@ -259,6 +326,11 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
             TimeZoneInfo.FindSystemTimeZoneById(timeZone).GetUtcOffset(local)).ToString("O", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Streams a bounded existing non-link private helper output.</summary>
+    /// <param name="path">Private file path read or measured by this operation.</param>
+    /// <param name="maximum">Maximum accepted output or response size, in bytes.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
     private static async Task<byte[]> ReadFile(string path, int maximum, CancellationToken ct)
     {
         var info = new FileInfo(path);
@@ -276,6 +348,9 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         return output.ToArray();
     }
 
+    /// <summary>Verifies multiformat scripts, assembly identities, dependency locks and declared auxiliary-service policy.</summary>
+    /// <param name="options">Local engine profile, utility locations and finite process limits.</param>
+    /// <returns>True when the measured runtime files, manifests and configured capabilities match.</returns>
     public static bool ValidateConfiguration(EngineOptions options)
     {
         if (!options.MultiformatEnabled) return true;
@@ -290,7 +365,7 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
             if (manifest.GetProperty("revision").GetString() != "multiformat/1" ||
                 manifest.GetProperty("base_engine_manifest_sha256").GetString() != options.ManifestSha256 ||
                 manifest.GetProperty("contract_manifest_sha256").GetString() != Contracts.CanonicalCatalog.PinnedManifestSha256) return false;
-            foreach (var assembly in new[] { typeof(MultiformatEngine).Assembly, typeof(OcrProcessor).Assembly, typeof(G5Contracts).Assembly })
+            foreach (var assembly in new[] { typeof(MultiformatEngine).Assembly, typeof(OcrProcessor).Assembly, typeof(OcrEventContracts).Assembly })
                 if (manifest.GetProperty("assemblies").GetProperty(assembly.GetName().Name!).GetString() !=
                     Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(assembly.Location)))) return false;
             foreach (var name in new[] { "engine-requirements.txt", "multiformat-requirements.txt" })
@@ -316,13 +391,20 @@ public sealed class MultiformatEngine(IOcrEngine pdfEngine, EngineOptions settin
         { return false; }
     }
 
+    /// <summary>Disposes the multiformat semaphore and wrapped disposable PDF engine.</summary>
     public void Dispose()
     {
         concurrency.Dispose();
         (pdfEngine as IDisposable)?.Dispose();
     }
 
+    /// <summary>Creates the stable unsupported-profile failure.</summary>
+    /// <returns>A stable safe processing failure without untrusted response content.</returns>
     private static OcrProcessingException Unsupported() => new("unsupported_profile", "OCR_UNSUPPORTED_PROFILE", false);
+    /// <summary>Creates the stable invalid-input failure.</summary>
+    /// <returns>A stable safe processing failure without untrusted response content.</returns>
     private static OcrProcessingException InvalidInput() => new("invalid_input", "OCR_INVALID_INPUT", false);
+    /// <summary>Creates the stable invalid-output failure.</summary>
+    /// <returns>A stable safe processing failure without untrusted response content.</returns>
     private static OcrProcessingException InvalidOutput() => new("processing_failed", "OCR_INVALID_OUTPUT", false);
 }

@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using OcrService.Application.Configuration;
@@ -9,9 +10,18 @@ namespace OcrService.Infrastructure.Artifacts;
 
 /// <summary>Rechecks immutable public outputs before private checkpoint retention can end.
 /// The store separately proves the terminal job/outbox binding, elapsed retention and absence of review holds.</summary>
-public sealed class CloudCheckpointCleanupVerifier(ArtifactStorageOptions options, G5Contracts contracts,
+/// <param name="options">Shared artifact root and filesystem access limits.</param>
+/// <param name="contracts">Validated event-contract boundary.</param>
+/// <param name="documents">Provider-neutral finite document-processing limits.</param>
+public sealed class CloudCheckpointCleanupVerifier(ArtifactStorageOptions options, OcrEventContracts contracts,
     DocumentProcessingOptions documents) : IProviderCheckpointCleanupVerifier
 {
+    /// <summary>Rechecks the terminal cloud identity and public output digests, returning false when proof is missing or invalid.</summary>
+    /// <param name="job">Exact durable request identifier and attempt generation.</param>
+    /// <param name="outcomeBody">Retained terminal envelope whose binding is verified before use.</param>
+    /// <param name="payloads">Digest/length descriptors for retained private checkpoint payloads.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding true only when the required positive terminal artifact proof succeeds.</returns>
     public async Task<bool> VerifyAsync(JobKey job, string outcomeBody, IReadOnlyList<ProviderPayloadDescriptor> payloads,
         CancellationToken cancellationToken)
     {
@@ -19,7 +29,7 @@ public sealed class CloudCheckpointCleanupVerifier(ArtifactStorageOptions option
         {
             using var parsed = JsonDocument.Parse(contracts.Read(outcomeBody));
             var outcome = parsed.RootElement;
-            if (outcome.GetProperty("schema_id").GetString() != G5Contracts.CloudSchemaId ||
+            if (outcome.GetProperty("schema_id").GetString() != OcrEventContracts.CloudSchemaId ||
                 outcome.GetProperty("request_id").GetGuid() != job.RequestId ||
                 outcome.GetProperty("attempt_generation").GetInt64() != job.Generation) return false;
             var type = outcome.GetProperty("event_type").GetString();
@@ -35,6 +45,7 @@ public sealed class CloudCheckpointCleanupVerifier(ArtifactStorageOptions option
             KeyNotFoundException or InvalidOperationException or FormatException)
         { return false; }
 
+        // Checks a public output role, canonical ID, finite length, non-link path and streamed SHA-256 digest.
         async Task<bool> VerifyArtifact(JsonElement descriptor, string role, int maximum)
         {
             if (descriptor.GetProperty("role").GetString() != role ||

@@ -5,10 +5,14 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
 
+/// <summary>Prepares service-owned cloud inputs and extraction evidence independently of local OCR initialization.</summary>
 public sealed partial class CloudDocumentPreparation
 {
+    /// <summary>Finite document input, output and decoded-raster limits.</summary>
     private readonly DocumentProcessingOptions limits;
 
+    /// <summary>Requires finite input and text limits for independent document preparation.</summary>
+    /// <param name="options">Provider-neutral document limits and dedicated conversion/extraction dependencies.</param>
     public CloudDocumentPreparation(DocumentProcessingOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -17,6 +21,9 @@ public sealed partial class CloudDocumentPreparation
     }
 
     /// <summary>Source-text extraction needs neither recognition nor a rendition. Other families have separate preparation stages.</summary>
+    /// <param name="input">Original document bytes and their declared media type.</param>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <returns>Validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     public OcrResult PrepareText(OcrInput input, OcrOptions options)
     {
         ArgumentNullException.ThrowIfNull(input);

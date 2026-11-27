@@ -7,10 +7,22 @@ using OcrService.Application.Engines;
 
 namespace OcrService.Infrastructure.Engines;
 
+/// <summary>Exit status and bounded standard output from an owned utility or local engine process.</summary>
+/// <param name="ExitCode">Observed process exit code.</param>
+/// <param name="StandardOutput">Bounded captured standard output; standard error is drained without returning its content.</param>
 public sealed record EngineProcessResult(int ExitCode, string StandardOutput);
 
+/// <summary>Runs bounded external tools in a separate process session with cooperative descendant termination.</summary>
+/// <param name="options">Local engine profile, utility locations and finite process limits.</param>
 public sealed class EngineProcessRunner(EngineOptions options)
 {
+    /// <summary>Invokes a tool without a shell, bounds captured output and terminates its owned process group on cancellation or overflow.</summary>
+    /// <remarks>Arguments use ArgumentList. TMPDIR is confined to the workspace and engine parallelism is fixed to one thread/job by the surrounding adapters. Caller cancellation propagates after process cleanup; output overflow becomes OCR_INVALID_OUTPUT. Exit codes 126/127 indicate an unavailable tool.</remarks>
+    /// <param name="executable">Absolute path to the measured tool executable.</param>
+    /// <param name="arguments">Individual process arguments passed without a shell.</param>
+    /// <param name="workingDirectory">Private workspace also used as the process temporary directory.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the process exit code and bounded captured standard output.</returns>
     public async Task<EngineProcessResult> RunAsync(string executable, IReadOnlyList<string> arguments,
         string workingDirectory, CancellationToken cancellationToken)
     {
@@ -41,6 +53,7 @@ public sealed class EngineProcessRunner(EngineOptions options)
             throw new OcrProcessingException("processing_failed", "OCR_ENGINE_UNAVAILABLE", true, error);
         }
 
+        // Drains one redirected stream, retaining only requested output and canceling the process when its character limit is exceeded.
         async Task<string> DrainAsync(StreamReader reader, bool capture)
         {
             var text = new StringBuilder();
@@ -92,6 +105,10 @@ public sealed class EngineProcessRunner(EngineOptions options)
         return new EngineProcessResult(process.ExitCode, await stdout);
     }
 
+    /// <summary>Sends the selected Unix signal to the owned process-group identifier through libc.</summary>
+    /// <param name="processGroupId">Owned Unix process group targeted for cleanup.</param>
+    /// <param name="signal">Unix signal used to terminate the owned process group.</param>
+    /// <returns>The libc kill return status; zero means the signal request succeeded.</returns>
     [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static extern int KillProcessGroup(int processGroupId, int signal);
 }

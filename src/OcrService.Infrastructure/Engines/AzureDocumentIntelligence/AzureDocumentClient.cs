@@ -7,12 +7,21 @@ using OcrService.Application.Configuration;
 
 namespace OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
 
+/// <summary>Owns the validated Azure SDK pipeline and performs individual bounded recognition requests.</summary>
+/// <remarks>The factory disables SDK retries and content logging. Durable execution owns submission reservations, polling budgets and retry scheduling. This adapter neither publishes outcomes nor applies document state; caller cancellation is propagated and an attempt timeout can leave POST acceptance ambiguous.</remarks>
 public sealed partial class AzureDocumentClient : IDisposable
 {
+    /// <summary>Owned HTTP transport with redirects, proxy use and cookies disabled by the production factory.</summary>
     private readonly HttpClient http;
+    /// <summary>Validated copied endpoint, resource, model and timeout binding retained by this client.</summary>
     private readonly AzureDocumentIntelligenceOptions configuration;
+    /// <summary>SDK client whose pipeline supplies authentication without owning durable polling or retries.</summary>
     public DocumentIntelligenceClient Client { get; }
 
+    /// <summary>Retains the owned transport, configured SDK client and validated provider binding.</summary>
+    /// <param name="http">Owned HTTP transport whose lifetime is transferred to this adapter.</param>
+    /// <param name="client">Azure SDK client using the configured authenticated HTTP pipeline.</param>
+    /// <param name="configuration">Validated copied Azure endpoint, resource/model identity and request timeout settings.</param>
     private AzureDocumentClient(HttpClient http, DocumentIntelligenceClient client, AzureDocumentIntelligenceOptions configuration)
     {
         this.http = http;
@@ -21,6 +30,14 @@ public sealed partial class AzureDocumentClient : IDisposable
     }
 
     /// <summary>Creates an unregistered client without sending a request. The caller owns its lifetime.</summary>
+    /// <param name="options">Endpoint allowlist, resource/model binding, credential-file location and finite Azure call limits.</param>
+    /// <param name="handler">Optional HTTP handler for isolated verification; production uses the validated default transport.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding a configured client whose HTTP lifetime belongs to the caller; no recognition request is sent by construction.</returns>
+    /// <exception cref="ArgumentNullException">The required provider configuration is absent.</exception>
+    /// <exception cref="ArgumentException">The endpoint, model binding or finite call limits are invalid.</exception>
+    /// <exception cref="InvalidOperationException">The configured private credential file is unavailable or fails validation.</exception>
+    /// <exception cref="OperationCanceledException">The supplied cancellation token cancels client construction or the credential read.</exception>
     public static async Task<AzureDocumentClient> CreateAsync(AzureDocumentIntelligenceOptions options,
         HttpMessageHandler? handler = null, CancellationToken cancellationToken = default)
     {
@@ -59,6 +76,10 @@ public sealed partial class AzureDocumentClient : IDisposable
         catch { http.Dispose(); throw; }
     }
 
+    /// <summary>Reads a bounded private Linux credential file, rejecting links and shared permissions and clearing the temporary byte buffer.</summary>
+    /// <param name="path">Private file path read or measured by this operation.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the validated credential used only by the SDK client; callers must never log or expose it.</returns>
     private static async Task<string> ReadKeyAsync(string path, CancellationToken ct)
     {
         var buffer = new byte[4097];
@@ -92,5 +113,6 @@ public sealed partial class AzureDocumentClient : IDisposable
         finally { CryptographicOperations.ZeroMemory(buffer); }
     }
 
+    /// <summary>Disposes the owned HTTP transport.</summary>
     public void Dispose() => http.Dispose();
 }

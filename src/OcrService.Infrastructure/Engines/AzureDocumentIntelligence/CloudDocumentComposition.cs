@@ -8,10 +8,23 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
 
+/// <summary>Preparation evidence plus either a recognition rendition or an already completed extraction/conversion result.</summary>
+/// <param name="Evidence">Retained preparation evidence.</param>
+/// <param name="PreparedInput">Optional private recognition rendition; absence means the held original is used.</param>
+/// <param name="Completed">Already completed extraction/conversion result requiring no remote recognition.</param>
 public sealed record CloudPreparedDocument(CloudPreparationCheckpoint Evidence, byte[]? PreparedInput, OcrResult? Completed);
 
 public sealed partial class CloudDocumentPreparation
 {
+    /// <summary>Routes validated text, mail, Office, PDF and raster input into a complete result or persisted recognition evidence.</summary>
+    /// <remarks>Original bytes and media identity stay authoritative. Auto PDFs with sufficient existing text and Off routes can avoid remote recognition. Force rasterizes PDFs; other eligible PDFs or rasters may use original bytes. Temporary renditions remain private and are checkpointed only by the provider orchestrator.</remarks>
+    /// <param name="input">Original document bytes and their declared media type.</param>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="tools">Bounded document utilities that do not initialize a local OCR engine.</param>
+    /// <param name="dependencies">Dedicated bounded extraction and conversion adapters.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <param name="maximumDirectBytes">Optional provider-tier byte bound for direct original-image submission.</param>
+    /// <returns>A task yielding recognition preparation/evidence or a completed extraction/conversion result.</returns>
     public async Task<CloudPreparedDocument> PrepareAsync(OcrInput input, OcrOptions options, CloudDocumentTools tools,
         DocumentDependencies dependencies, CancellationToken ct, int? maximumDirectBytes = null)
     {
@@ -95,6 +108,15 @@ public sealed partial class CloudDocumentPreparation
         }, ct);
     }
 
+    /// <summary>Extracts mail text/resources and composes header/body PDFs according to the saved layout.</summary>
+    /// <param name="input">Original document bytes and their declared media type.</param>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <param name="original">Held original bytes or private original source path.</param>
+    /// <param name="scratch">Caller-owned private processing workspace.</param>
+    /// <param name="tools">Bounded document utilities that do not initialize a local OCR engine.</param>
+    /// <param name="dependencies">Dedicated bounded extraction and conversion adapters.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     private async Task<OcrResult> PrepareMailAsync(OcrInput input, OcrOptions options, string original, string scratch,
         CloudDocumentTools tools, DocumentDependencies dependencies, CancellationToken ct)
     {
@@ -132,10 +154,16 @@ public sealed partial class CloudDocumentPreparation
             CloudDocumentMetadataMapper.Pdf(mail), null, null, pages, pages, "text_extraction"));
     }
 
+    /// <summary>Finite response bound derived from source, text and event limits for conversion dependencies.</summary>
     private int DependencyLimit => (int)Math.Min(int.MaxValue, (long)limits.MaximumInputBytes * 2 + limits.MaximumTextBytes + OcrProtocol.MaximumEventBytes);
+    /// <summary>Combines a positive request pixel limit with the service decoded-pixel bound.</summary>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <returns>The smaller positive request/service pixel bound, or the service bound when the request does not supply a positive limit.</returns>
     private double PixelLimit(OcrOptions options) => options.MaxImagePixels is > 0
         ? Math.Min(limits.MaximumDecodedPixels, options.MaxImagePixels.Value) : limits.MaximumDecodedPixels;
 
+    /// <summary>Rejects Redo and unqualified cleaning, rotation, deskew or color transforms before remote recognition.</summary>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
     private static void ValidateRecognitionOptions(OcrOptions options)
     {
         if (options.Mode == OcrMode.Redo)
@@ -143,10 +171,20 @@ public sealed partial class CloudDocumentPreparation
         if (options.Rotate || options.Deskew || options.Clean != OcrClean.None || options.ColorConversionStrategy != "RGB")
             throw new OcrProcessingException("unsupported_profile", "OCR_CLOUD_TRANSFORM_UNSUPPORTED", false);
     }
+    /// <summary>Wraps an extraction/conversion result as preparation evidence requiring no remote operation.</summary>
+    /// <param name="result">Extracted text, optional archive bytes and document-extraction evidence.</param>
+    /// <param name="options">Saved effective recognition, image-processing and document-output options.</param>
+    /// <returns>Recognition preparation/evidence or a completed extraction/conversion result.</returns>
     private static CloudPreparedDocument Completed(OcrResult result, OcrOptions options) =>
         new(new(1, [], result.Archive is not null, Extraction: result.Extraction, OutputType: options.OutputType), null, result);
+    /// <summary>Accepts supported PDF intents while requesting plain PDF from preliminary conversion.</summary>
+    /// <param name="output">Requested PDF or PDF/A output flavor.</param>
+    /// <returns>Plain PDF conversion intent for a supported requested output flavor.</returns>
     private static string ConversionType(string output) => output is "pdf" or "pdfa" or "pdfa-1" or "pdfa-2" or "pdfa-3" ? "pdf" : throw Unsupported();
 
+    /// <summary>Maps the supported language identifiers to one Azure locale, or automatic detection for multiple known languages.</summary>
+    /// <param name="language">Saved recognition language identifiers separated by plus signs.</param>
+    /// <returns>The mapped single-language Azure locale, or null for automatic multi-language detection.</returns>
     public static string? Locale(string language)
     {
         var mapping = new Dictionary<string, string>(StringComparer.Ordinal) { ["eng"] = "en", ["spa"] = "es", ["fra"] = "fr",
@@ -157,5 +195,7 @@ public sealed partial class CloudDocumentPreparation
         return requested.Length == 1 ? mapping[requested[0]] : null;
     }
 
+    /// <summary>Creates the stable non-retryable unqualified-cloud-option failure.</summary>
+    /// <returns>A stable safe processing failure without untrusted response content.</returns>
     private static OcrProcessingException Unsupported() => new("unsupported_profile", "OCR_CLOUD_OPTION_UNQUALIFIED", false);
 }

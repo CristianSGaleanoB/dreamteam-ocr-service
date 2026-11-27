@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using OcrService.Application.Configuration;
@@ -8,8 +9,16 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
 
+/// <summary>Measured cloud implementation identity checked before provider registration.</summary>
+/// <param name="Binding">Immutable provider execution identity.</param>
 public sealed record CloudManifest(ProviderExecutionBinding Binding)
 {
+    /// <summary>Verifies the pinned manifest, configuration, assemblies and document tools and returns the immutable provider binding.</summary>
+    /// <param name="policy">Configured provider identity, cloud capability switch and provider allowlist.</param>
+    /// <param name="azure">Validated Azure endpoint, resource and request configuration.</param>
+    /// <param name="documents">Provider-neutral finite document-processing limits.</param>
+    /// <param name="execution">Measured cloud execution controls, scheduling budgets and storage limits.</param>
+    /// <returns>The verified measured cloud implementation binding.</returns>
     public static CloudManifest Load(OcrProviderOptions policy, AzureDocumentIntelligenceOptions azure,
         DocumentProcessingOptions documents, CloudExecutionOptions execution)
     {
@@ -26,7 +35,7 @@ public sealed record CloudManifest(ProviderExecutionBinding Binding)
             root.GetProperty("configuration_digest").GetString() != ConfigurationDigest(azure, documents, execution) ||
             root.GetProperty("catalog_digest").GetString() != CanonicalCatalog.PinnedManifestSha256)
             throw new InvalidDataException("Cloud manifest configuration mismatch.");
-        foreach (var assembly in new[] { typeof(CloudManifest).Assembly, typeof(OcrResult).Assembly, typeof(G5Contracts).Assembly,
+        foreach (var assembly in new[] { typeof(CloudManifest).Assembly, typeof(OcrResult).Assembly, typeof(OcrEventContracts).Assembly,
             typeof(Azure.AI.DocumentIntelligence.DocumentIntelligenceClient).Assembly })
             if (root.GetProperty("assemblies").GetProperty(assembly.GetName().Name!).GetString() != Hash(assembly.Location))
                 throw new InvalidDataException("Cloud assembly integrity mismatch.");
@@ -35,6 +44,11 @@ public sealed record CloudManifest(ProviderExecutionBinding Binding)
         return new(new ProviderExecutionBinding(new(OcrProviderPolicy.AzureDocumentIntelligence, 1, digest, digest), azure.ResourceAlias, azure.ModelId, azure.ApiVersion));
     }
 
+    /// <summary>Hashes the non-secret execution settings used to bind requests to the measured implementation.</summary>
+    /// <param name="azure">Validated Azure endpoint, resource and request configuration.</param>
+    /// <param name="documents">Provider-neutral finite document-processing limits.</param>
+    /// <param name="execution">Measured cloud execution controls, scheduling budgets and storage limits.</param>
+    /// <returns>The canonical SHA-256 identity of the measured non-secret cloud execution configuration.</returns>
     public static string ConfigurationDigest(AzureDocumentIntelligenceOptions azure, DocumentProcessingOptions documents, CloudExecutionOptions execution) =>
         JsonCanonicalization.Digest(JsonSerializer.Serialize(new { azure.Endpoint, azure.ResourceAlias, azure.ModelId, azure.ApiVersion,
             azure.SubmissionTimeoutSeconds, azure.RequestTimeoutSeconds, azure.MaximumExecutionSeconds, documents,
@@ -42,17 +56,25 @@ public sealed record CloudManifest(ProviderExecutionBinding Binding)
             execution.MaximumJsonBytes, execution.PollIntervalSeconds, execution.InitialBackoffSeconds, execution.MaximumBackoffSeconds,
             execution.ReservationBytes, execution.MaximumInFlightOperations, execution.SubmissionIntervalSeconds, execution.ReadIntervalSeconds }));
 
+    /// <summary>Serializes implementation/configuration measurements without reading credentials or making provider requests.</summary>
+    /// <param name="azure">Validated Azure endpoint, resource and request configuration.</param>
+    /// <param name="documents">Provider-neutral finite document-processing limits.</param>
+    /// <param name="execution">Measured cloud execution controls, scheduling budgets and storage limits.</param>
+    /// <returns>The exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
     public static byte[] Measure(AzureDocumentIntelligenceOptions azure, DocumentProcessingOptions documents, CloudExecutionOptions execution) =>
         JsonSerializer.SerializeToUtf8Bytes(new
         {
             revision = 1, provider = OcrProviderPolicy.AzureDocumentIntelligence, api_version = azure.ApiVersion,
             model_id = azure.ModelId, resource_alias = azure.ResourceAlias, endpoint = azure.Endpoint,
             configuration_digest = ConfigurationDigest(azure, documents, execution), catalog_digest = CanonicalCatalog.PinnedManifestSha256,
-            assemblies = new[] { typeof(CloudManifest).Assembly, typeof(OcrResult).Assembly, typeof(G5Contracts).Assembly,
+            assemblies = new[] { typeof(CloudManifest).Assembly, typeof(OcrResult).Assembly, typeof(OcrEventContracts).Assembly,
                 typeof(Azure.AI.DocumentIntelligence.DocumentIntelligenceClient).Assembly }.ToDictionary(a => a.GetName().Name!, a => Hash(a.Location)),
             files = Tools(documents).ToDictionary(p => p, Hash)
         }, new JsonSerializerOptions { WriteIndented = true });
 
+    /// <summary>Enumerates utility executables, scripts, locks and optional PDF/A dependencies included in measurement.</summary>
+    /// <param name="d">Document utility configuration included in implementation measurement.</param>
+    /// <returns>The ordered individual process arguments or measured utility paths required by this operation.</returns>
     public static IReadOnlyList<string> Tools(DocumentProcessingOptions d)
     {
         List<string> files = [d.PythonExecutable, d.ProcessSessionExecutable,
@@ -68,6 +90,9 @@ public sealed record CloudManifest(ProviderExecutionBinding Binding)
         }
         return files;
     }
+    /// <summary>Computes a lowercase SHA-256 digest from the specified file.</summary>
+    /// <param name="path">Private file path read or measured by this operation.</param>
+    /// <returns>The lowercase SHA-256 identity of the measured file.</returns>
     public static string Hash(string path)
     {
         using var stream = File.OpenRead(path);

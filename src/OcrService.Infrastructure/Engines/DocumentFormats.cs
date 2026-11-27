@@ -1,7 +1,9 @@
 namespace OcrService.Infrastructure.Engines;
 
+/// <summary>Closed source-media dispatch table shared by independent document-processing routes.</summary>
 public static class DocumentFormats
 {
+    /// <summary>Canonical scratch extensions for supported media identities; not an end-to-end compatibility guarantee.</summary>
     public static IReadOnlyDictionary<string, string> Extensions { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["application/pdf"] = ".pdf", ["image/jpeg"] = ".jpg", ["image/png"] = ".png",
@@ -21,6 +23,12 @@ public static class DocumentFormats
         ["application/vnd.oasis.opendocument.graphics"] = ".odg", ["text/rtf"] = ".rtf"
     };
 
+    /// <summary>Identifies source-text media whose whitespace must survive extraction.</summary>
+    /// <param name="media">Declared original media identity.</param>
+    /// <returns>True for the supported source-text media set.</returns>
     public static bool IsText(string media) => media is "text/plain" or "text/csv" or "application/csv" or "text/markdown";
+    /// <summary>Requires an image media identity present in the supported format table.</summary>
+    /// <param name="media">Declared original media identity.</param>
+    /// <returns>True for a supported image media identity.</returns>
     public static bool IsImage(string media) => media.StartsWith("image/", StringComparison.Ordinal) && Extensions.ContainsKey(media);
 }

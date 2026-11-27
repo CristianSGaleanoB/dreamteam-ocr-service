@@ -11,21 +11,28 @@ namespace OcrService.Infrastructure.Contracts;
 /// schema is loaded. The distribution unit is <c>contracts/</c>: <c>manifest.sha256</c>, the
 /// byte-identical canonical <c>catalog/</c> and the validator sources under <c>runtime/</c>.
 /// Any missing, modified, unlisted or conflicting definition fails closed with
-/// <see cref="InvalidDataException"/>. This is loader-level enforcement only: no host loads the
-/// catalog at startup yet (Q-A5).
+/// <see cref="InvalidDataException"/>. Current host/provider composition invokes this check
+/// before loading schemas. Distribution integrity does not grant processing or document authority.
 /// </summary>
+/// <remarks>Verifies the digest-pinned catalog and runtime validator distribution before callers load schemas. Current API/provider composition calls this verification during startup; the returned catalog is integration validation, not authorization to process or apply documents.</remarks>
 public static partial class CanonicalCatalog
 {
     /// <summary>SHA-256 of <c>contracts/manifest.sha256</c>. Change it only when re-vendoring
     /// from the canonical source (see <c>contracts/README.md</c>).</summary>
     public const string PinnedManifestSha256 = "7d3cf2770f8a5529e1d46ae9f006a27f9606ae9859907d85c805a93ac1a3e208";
 
+    /// <summary>Digest distribution filename verified before loading any schemas.</summary>
     private const string ManifestName = "manifest.sha256";
+    /// <summary>Distribution subtree containing canonical schemas, profiles and vectors.</summary>
     private const string CatalogScope = "catalog";
+    /// <summary>Distribution subtree containing the pinned contract-validator sources.</summary>
     private const string RuntimeScope = "runtime";
 
     /// <summary>Verifies the distribution under <paramref name="contractsRoot"/> and returns the
     /// verified catalog directory.</summary>
+    /// <param name="contractsRoot">Root of the digest-pinned contract distribution.</param>
+    /// <param name="expectedManifestSha256">Expected lowercase SHA-256 identity of the distribution manifest.</param>
+    /// <returns>The absolute verified catalog directory; integrity failure throws instead of returning a path.</returns>
     public static string Verify(string contractsRoot, string expectedManifestSha256 = PinnedManifestSha256)
     {
         ArgumentNullException.ThrowIfNull(contractsRoot);
@@ -68,12 +75,18 @@ public static partial class CanonicalCatalog
     }
 
     /// <summary>Verifies the distribution, then loads the canonical event schemas from it.</summary>
+    /// <param name="contractsRoot">Root of the digest-pinned contract distribution.</param>
+    /// <param name="expectedManifestSha256">Expected lowercase SHA-256 identity of the distribution manifest.</param>
+    /// <returns>The canonical event validator loaded only after distribution verification.</returns>
     public static EventContracts LoadEventContracts(string contractsRoot, string expectedManifestSha256 = PinnedManifestSha256) =>
         new(Verify(contractsRoot, expectedManifestSha256));
 
     // Canonical manifest form, produced by the re-vendor procedure: "<sha256>  <path>\n" lines in
     // ordinal path order, LF only. Rejecting other forms keeps one manifest byte sequence per content,
     // which is what makes the pinned manifest digest meaningful.
+    /// <summary>Requires canonical sorted LF-only digest entries in the allowed catalog/runtime scopes.</summary>
+    /// <param name="manifest">Exact UTF-8 bytes of the pinned distribution manifest.</param>
+    /// <returns>The ordinal relative-path to SHA-256 map from the canonical manifest.</returns>
     private static Dictionary<string, string> ParseManifest(byte[] manifest)
     {
         string text;
@@ -116,6 +129,9 @@ public static partial class CanonicalCatalog
 
     // Every file that belongs to the distribution: the whole catalog, plus the validator project and
     // sources (its bin/ and obj/ build output is not part of the distribution).
+    /// <summary>Enumerates ordinary distributed assets so unlisted or missing files fail verification.</summary>
+    /// <param name="root">Absolute verified distribution root.</param>
+    /// <returns>Relative distributed paths used to reject unlisted catalog/runtime files.</returns>
     private static IEnumerable<string> DistributedFiles(string root)
     {
         var catalog = Path.Combine(root, CatalogScope);
@@ -136,6 +152,8 @@ public static partial class CanonicalCatalog
 
     // EventContracts keys schemas by $id; two files declaring one $id would make the loaded
     // definition depend on enumeration order, so any repeated identifier is rejected.
+    /// <summary>Rejects duplicate JSON schema identifiers across the verified catalog.</summary>
+    /// <param name="catalog">Verified catalog directory containing schemas, profiles and vectors.</param>
     private static void RejectDuplicateSchemaIdentifiers(string catalog)
     {
         var duplicates = Directory.EnumerateFiles(catalog, "*.schema.json")
@@ -150,6 +168,9 @@ public static partial class CanonicalCatalog
         }
     }
 
+    /// <summary>Reads the supported schema identifier from a catalog JSON asset.</summary>
+    /// <param name="path">Private file path read or measured by this operation.</param>
+    /// <returns>The catalog schema identifier, or the implemented absent-identifier representation.</returns>
     private static string SchemaIdentifier(string path)
     {
         try
@@ -164,6 +185,10 @@ public static partial class CanonicalCatalog
         }
     }
 
+    /// <summary>Reads a distribution file while rejecting path/link violations.</summary>
+    /// <param name="root">Absolute verified distribution root.</param>
+    /// <param name="relativePath">Allowed catalog/runtime relative path beneath the verified distribution root.</param>
+    /// <returns>The exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
     private static byte[] ReadDistributedFile(string root, string relativePath)
     {
         try
@@ -176,14 +201,25 @@ public static partial class CanonicalCatalog
         }
     }
 
+    /// <summary>Computes a lowercase SHA-256 identity from distributed bytes.</summary>
+    /// <param name="bytes">File or artifact content whose digest is checked.</param>
+    /// <returns>The lowercase SHA-256 identity of exact supplied bytes.</returns>
     private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
+    /// <summary>Creates a bounded distribution-integrity error with optional local diagnostic context.</summary>
+    /// <param name="reason">Safe rejection code without event content.</param>
+    /// <param name="inner">Underlying local integrity failure retained as diagnostic context.</param>
+    /// <returns>A distribution-integrity failure with local diagnostic context.</returns>
     private static InvalidDataException Failure(string reason, Exception? inner = null) =>
         new($"Contract catalog integrity check failed: {reason}.", inner);
 
+    /// <summary>Pattern requiring the canonical lowercase SHA-256 representation.</summary>
+    /// <returns>The compiled expression for the documented closed syntax.</returns>
     [GeneratedRegex("^[0-9a-f]{64}$")]
     private static partial Regex Sha256Hex();
 
+    /// <summary>Pattern requiring one digest and an allowed relative distribution path.</summary>
+    /// <returns>The compiled expression for the documented closed syntax.</returns>
     [GeneratedRegex("^(?<digest>[0-9a-f]{64})  (?<path>(?:catalog|runtime)(?:/[A-Za-z0-9._-]+)+)$")]
     private static partial Regex ManifestLine();
 }

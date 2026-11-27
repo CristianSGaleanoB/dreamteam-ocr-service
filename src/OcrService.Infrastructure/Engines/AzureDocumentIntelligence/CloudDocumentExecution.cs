@@ -7,22 +7,67 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
 
-public enum CloudAdvanceDisposition { PreparationRequired, Deferred, ResultReady, Failed, SubmissionUnknown, LeaseLost }
+/// <summary>Scheduling result of a single durable cloud execution step.</summary>
+public enum CloudAdvanceDisposition {
+    /// <summary>The execution exists but preparation evidence is not yet committed.</summary>
+    PreparationRequired,
+    /// <summary>Progress is retained for the next persisted due time.</summary>
+    Deferred,
+    /// <summary>Private text/evidence and any requested PDF are ready for qualification.</summary>
+    ResultReady,
+    /// <summary>A durable terminal provider failure is available.</summary>
+    Failed,
+    /// <summary>Remote acceptance is uncertain and requires review.</summary>
+    SubmissionUnknown,
+    /// <summary>The step could not commit with the supplied ownership or revision.</summary>
+    LeaseLost }
+/// <summary>Cloud-step disposition paired with the retained checkpoint snapshot.</summary>
+/// <param name="Disposition">Classification of this bounded operation.</param>
+/// <param name="Execution">Retained provider snapshot returned by the write.</param>
 public sealed record CloudAdvanceResult(CloudAdvanceDisposition Disposition, ProviderExecutionSnapshot Execution);
+/// <summary>Serializable preparation evidence used to recover exact page selection, extraction and archive intent.</summary>
+/// <param name="Revision">Durable state or evidence revision.</param>
+/// <param name="ExpectedPages">Exact ordered analyzed-page set.</param>
+/// <param name="SearchablePdf">Whether remote recognition must produce a searchable PDF.</param>
+/// <param name="Locale">Mapped single-language locale, or null for automatic detection.</param>
+/// <param name="Pages">Retained Azure page-selection expression, or null when no explicit selection is required.</param>
+/// <param name="Extraction">Document extraction and metadata evidence when available.</param>
+/// <param name="OriginalInput">Whether recognition uses held original bytes rather than a prepared checkpoint payload.</param>
+/// <param name="OutputType">Requested PDF or PDF/A output type.</param>
+/// <param name="Finalized">Whether persisted outputs already passed archive qualification.</param>
 public sealed record CloudPreparationCheckpoint(int Revision, int[] ExpectedPages, bool SearchablePdf, string? Locale = null, string? Pages = null,
     DocumentExtraction? Extraction = null, bool OriginalInput = false, string OutputType = "pdf", bool Finalized = false);
+/// <summary>Positive polling and bounded backoff intervals used for persisted due-time scheduling.</summary>
+/// <param name="PollInterval">Minimum ordinary poll spacing.</param>
+/// <param name="InitialBackoff">Initial retry delay.</param>
+/// <param name="MaximumBackoff">Upper bound on computed backoff before Retry-After/deadline handling.</param>
 public sealed record CloudExecutionTiming(TimeSpan PollInterval, TimeSpan InitialBackoff, TimeSpan MaximumBackoff);
 
 /// <summary>Advances private recognition checkpoints; shared job/outbox and public artifact finalization remain authoritative.</summary>
 public sealed class CloudDocumentExecution
 {
+    /// <summary>Fenced private checkpoint storage; it does not replace shared job/outbox authority.</summary>
     private readonly IProviderExecutionStore store;
+    /// <summary>Single-call Azure transport without hidden resubmission or polling.</summary>
     private readonly AzureDocumentClient client;
+    /// <summary>Recognition-response validator and text normalizer.</summary>
     private readonly AzureResultMapper mapper;
+    /// <summary>Finite remote transfer limits.</summary>
     private readonly AzureCallLimits limits;
+    /// <summary>Polling and retry intervals used to persist the next due time.</summary>
     private readonly CloudExecutionTiming timing;
+    /// <summary>Optional observer of actual remote-call readiness.</summary>
     private readonly AzureProviderState? health;
+    /// <summary>Optional resource-wide persisted pacing and credential-failure gate.</summary>
     private readonly ICloudRequestGate? gate;
+    /// <summary>Binds durable orchestration dependencies and rejects invalid scheduling intervals.</summary>
+    /// <param name="store">Service-owned durable provider-checkpoint boundary.</param>
+    /// <param name="client">Bounded Azure recognition adapter; durable execution owns scheduling and retries.</param>
+    /// <param name="mapper">Recognition response validator and text mapper.</param>
+    /// <param name="limits">Finite input, response and retry-delay bounds for one Azure call.</param>
+    /// <param name="timing">Finite polling and backoff intervals.</param>
+    /// <param name="health">Optional observer of actual provider responses.</param>
+    /// <param name="gate">Optional persisted resource-wide pacing boundary.</param>
     public CloudDocumentExecution(IProviderExecutionStore store, AzureDocumentClient client, AzureResultMapper mapper,
         AzureCallLimits limits, CloudExecutionTiming timing, AzureProviderState? health = null, ICloudRequestGate? gate = null)
     {
@@ -33,9 +78,20 @@ public sealed class CloudDocumentExecution
         this.gate = gate;
     }
 
+    /// <summary>Performs the next due cloud step using persisted budgets, reserved submissions and the same saved remote operation.</summary>
+    /// <remarks>A SubmissionReserved checkpoint encountered on entry becomes SubmissionUnknown: the preceding process may already have sent the POST. Definite 429 rejection can use the remaining submission budget; retryable reads reuse the saved operation ID. Counters commit before calls. No database transaction spans HTTP I/O and no terminal outcome is published here.</remarks>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the durable next-step disposition paired with its retained provider state.</returns>
     public Task<CloudAdvanceResult> AdvanceAsync(ExecutionLease lease, CancellationToken cancellationToken = default) =>
         AdvanceAsync(lease, null, cancellationToken);
 
+    /// <summary>Performs the next due cloud step using persisted budgets, reserved submissions and the same saved remote operation.</summary>
+    /// <remarks>A SubmissionReserved checkpoint encountered on entry becomes SubmissionUnknown: the preceding process may already have sent the POST. Definite 429 rejection can use the remaining submission budget; retryable reads reuse the saved operation ID. Counters commit before calls. No database transaction spans HTTP I/O and no terminal outcome is published here.</remarks>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="original">Held original bytes or private original source path.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the durable next-step disposition paired with its retained provider state.</returns>
     public async Task<CloudAdvanceResult> AdvanceAsync(ExecutionLease lease, ReadOnlyMemory<byte>? original, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -136,9 +192,24 @@ public sealed class CloudDocumentExecution
         return await Fail(lease, state, cancellationToken, Failure(read.Failure));
     }
 
+    /// <summary>Persists the selected terminal provider failure under the existing lease and checkpoint revision.</summary>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="state">Retained provider snapshot used for revision-fenced progress.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <param name="failure">Safe provider failure retained with the terminal checkpoint.</param>
+    /// <returns>A task yielding the durable next-step disposition paired with its retained provider state.</returns>
     private Task<CloudAdvanceResult> Fail(ExecutionLease lease, ProviderExecutionSnapshot state, CancellationToken ct, ProviderExecutionFailure? failure = null) =>
         Save(lease, state, state.Progress with { Phase = ProviderExecutionPhase.Failed,
             LastFailure = failure ?? state.Progress.LastFailure ?? ProviderExecutionFailure.ProviderFailed }, [], CloudAdvanceDisposition.Failed, false, ct);
+    /// <summary>Commits phase and payload updates with revision fencing and maps ownership loss to a deferred recovery result.</summary>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="state">Retained provider snapshot used for revision-fenced progress.</param>
+    /// <param name="progress">New durable provider phase, counters and due time.</param>
+    /// <param name="payloads">Immutable private checkpoint payloads to persist with the state transition.</param>
+    /// <param name="disposition">Scheduling disposition returned after the checkpoint update.</param>
+    /// <param name="release">Whether the checkpoint commit relinquishes job execution ownership.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the durable next-step disposition paired with its retained provider state.</returns>
     private async Task<CloudAdvanceResult> Save(ExecutionLease lease, ProviderExecutionSnapshot state, ProviderProgress progress,
         IReadOnlyList<ProviderPayloadWrite> payloads, CloudAdvanceDisposition disposition, bool release, CancellationToken ct)
     {
@@ -154,6 +225,11 @@ public sealed class CloudDocumentExecution
             throw new OcrStorageException(StorageFailureKind.OutcomeUnknown);
         return new(disposition, saved.Execution ?? throw new InvalidDataException("Checkpoint update did not return its retained state."));
     }
+    /// <summary>Computes deadline-capped polling or jittered backoff, respecting a longer provider Retry-After.</summary>
+    /// <param name="state">Retained provider snapshot used for revision-fenced progress.</param>
+    /// <param name="retryAfter">Provider-supplied minimum delay, when valid.</param>
+    /// <param name="failure">Whether to use failure backoff instead of the normal polling interval.</param>
+    /// <returns>The bounded scheduling or parsed UTC timestamp.</returns>
     private DateTimeOffset NextDue(ProviderExecutionSnapshot state, TimeSpan? retryAfter, bool failure)
     {
         var ticks = failure ? timing.InitialBackoff.Ticks : timing.PollInterval.Ticks;
@@ -169,11 +245,17 @@ public sealed class CloudDocumentExecution
         var now = DateTimeOffset.UtcNow;
         return state.Deadline - now <= delay ? state.Deadline : now + delay;
     }
+    /// <summary>Returns the current time capped by the retained execution deadline.</summary>
+    /// <param name="state">Retained provider snapshot used for revision-fenced progress.</param>
+    /// <returns>The bounded scheduling or parsed UTC timestamp.</returns>
     private static DateTimeOffset DueNow(ProviderExecutionSnapshot state)
     {
         var now = DateTimeOffset.UtcNow;
         return state.Deadline <= now ? state.Deadline : now;
     }
+    /// <summary>Maps a safe Azure failure name to its persisted provider classification.</summary>
+    /// <param name="failure">Observed Azure failure kind to map into durable provider state.</param>
+    /// <returns>The safe persisted provider failure classification.</returns>
     private static ProviderExecutionFailure Failure(AzureFailureKind? failure) =>
         Enum.TryParse<ProviderExecutionFailure>(failure?.ToString(), out var value) ? value : ProviderExecutionFailure.ProviderFailed;
 }

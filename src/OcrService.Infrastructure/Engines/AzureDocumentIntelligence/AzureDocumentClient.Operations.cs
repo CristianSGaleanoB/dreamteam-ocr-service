@@ -7,15 +7,77 @@ using OcrService.Application.Providers;
 
 namespace OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
 
-public enum AzureCallDisposition { Accepted, Pending, Succeeded, Downloaded, Rejected, Ambiguous, Failed }
-public enum AzureFailureKind { Network, Timeout, Authentication, Authorization, InvalidRequest, UnsupportedContent, ContentTooLarge, Throttled, ProviderUnavailable, OperationMissing, InvalidResponse, ProviderFailed }
+/// <summary>Observed result of one Azure HTTP call, including uncertainty about submission acceptance.</summary>
+public enum AzureCallDisposition {
+    /// <summary>A valid 202 response supplied a verified operation identifier.</summary>
+    Accepted,
+    /// <summary>The saved operation is notStarted or running.</summary>
+    Pending,
+    /// <summary>The saved operation returned a validated succeeded response.</summary>
+    Succeeded,
+    /// <summary>Bounded PDF bytes passed transport-level type and header checks.</summary>
+    Downloaded,
+    /// <summary>A definite submission rejection was observed.</summary>
+    Rejected,
+    /// <summary>The POST may have been accepted; automatic replay is unsafe.</summary>
+    Ambiguous,
+    /// <summary>The read or local transfer validation failed.</summary>
+    Failed }
+/// <summary>Sanitized remote failure categories; no external error payload is retained here.</summary>
+public enum AzureFailureKind {
+    /// <summary>Transport failed during a remote request.</summary>
+    Network,
+    /// <summary>A remote request exceeded its bounded wait.</summary>
+    Timeout,
+    /// <summary>The provider rejected authentication.</summary>
+    Authentication,
+    /// <summary>The provider rejected the requested operation.</summary>
+    Authorization,
+    /// <summary>The remote request was invalid.</summary>
+    InvalidRequest,
+    /// <summary>The provider does not support the submitted content.</summary>
+    UnsupportedContent,
+    /// <summary>The submitted content exceeds an enforced size bound.</summary>
+    ContentTooLarge,
+    /// <summary>The provider rate-limited the operation.</summary>
+    Throttled,
+    /// <summary>The remote service was unavailable.</summary>
+    ProviderUnavailable,
+    /// <summary>The saved remote operation could not be found.</summary>
+    OperationMissing,
+    /// <summary>The response or result failed validation.</summary>
+    InvalidResponse,
+    /// <summary>The provider reported an unclassified terminal failure.</summary>
+    ProviderFailed }
+/// <summary>Acceptance/status knowledge, optional result bytes and retry delay from one remote call.</summary>
+/// <param name="Disposition">Classification of this bounded operation.</param>
+/// <param name="OperationId">Validated accepted Azure operation identifier when returned by this call.</param>
+/// <param name="Content">Bounded JSON or PDF response bytes when this call returns content.</param>
+/// <param name="Failure">Sanitized failure category from the remote call.</param>
+/// <param name="HttpStatus">Observed HTTP status when available.</param>
+/// <param name="RetryAfter">Provider-supplied minimum scheduling delay.</param>
 public sealed record AzureCallResult(AzureCallDisposition Disposition, Guid? OperationId = null, byte[]? Content = null,
     AzureFailureKind? Failure = null, int? HttpStatus = null, TimeSpan? RetryAfter = null);
+/// <summary>Finite submission, JSON and PDF transfer limits.</summary>
+/// <param name="MaximumInputBytes">Maximum remote input size, in bytes.</param>
+/// <param name="MaximumJsonBytes">Maximum remote JSON response size, in bytes.</param>
+/// <param name="MaximumPdfBytes">Maximum remote PDF response size, in bytes.</param>
 public sealed record AzureCallLimits(int MaximumInputBytes, int MaximumJsonBytes, int MaximumPdfBytes);
+/// <summary>Prepared bytes and mapped recognition options for a single reserved analyze request.</summary>
+/// <param name="Content">Prepared document bytes submitted to Azure recognition.</param>
+/// <param name="SearchablePdf">Whether remote recognition must produce a searchable PDF.</param>
+/// <param name="Locale">Mapped single-language locale, or null for automatic detection.</param>
+/// <param name="Pages">Validated Azure page-selection expression, or null to select all supported pages.</param>
 public sealed record AzureAnalysisDocument(ReadOnlyMemory<byte> Content, bool SearchablePdf, string? Locale = null, string? Pages = null);
 
 public sealed partial class AzureDocumentClient
 {
+    /// <summary>Issues one analyze POST only from a committed submission reservation with matching checkpoint bytes.</summary>
+    /// <param name="execution">Retained provider checkpoint with immutable binding, deadline and consumed counters.</param>
+    /// <param name="document">Prepared recognition bytes with explicit model input metadata.</param>
+    /// <param name="limits">Finite input, response and retry-delay bounds for one Azure call.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding observed acceptance/status knowledge, bounded result bytes and optional retry timing from one HTTP call.</returns>
     public Task<AzureCallResult> SubmitAsync(ProviderExecutionSnapshot execution, AzureAnalysisDocument document,
         AzureCallLimits limits, CancellationToken cancellationToken = default)
     {
@@ -39,6 +101,11 @@ public sealed partial class AzureDocumentClient
         return Send(execution, limits, RequestMethod.Post, ModelPath + ":analyze" + query, document.Content,
             submission: true, pdf: false, cancellationToken);
     }
+    /// <summary>Reads status for the durably saved operation identifier without submitting new work.</summary>
+    /// <param name="execution">Retained provider checkpoint with immutable binding, deadline and consumed counters.</param>
+    /// <param name="limits">Finite input, response and retry-delay bounds for one Azure call.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding observed acceptance/status knowledge, bounded result bytes and optional retry timing from one HTTP call.</returns>
     public Task<AzureCallResult> PollAsync(ProviderExecutionSnapshot execution, AzureCallLimits limits,
         CancellationToken cancellationToken = default)
     {
@@ -48,6 +115,11 @@ public sealed partial class AzureDocumentClient
         return Send(execution, limits, RequestMethod.Get, ResultPath(execution) + "?api-version=" + configuration.ApiVersion,
             ReadOnlyMemory<byte>.Empty, submission: false, pdf: false, cancellationToken);
     }
+    /// <summary>Downloads a bounded searchable PDF for the saved operation after recognition succeeds.</summary>
+    /// <param name="execution">Retained provider checkpoint with immutable binding, deadline and consumed counters.</param>
+    /// <param name="limits">Finite input, response and retry-delay bounds for one Azure call.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding observed acceptance/status knowledge, bounded result bytes and optional retry timing from one HTTP call.</returns>
     public Task<AzureCallResult> DownloadPdfAsync(ProviderExecutionSnapshot execution, AzureCallLimits limits,
         CancellationToken cancellationToken = default)
     {
@@ -58,9 +130,17 @@ public sealed partial class AzureDocumentClient
             ReadOnlyMemory<byte>.Empty, submission: false, pdf: true, cancellationToken);
     }
 
+    /// <summary>Configured model path beneath the validated Azure endpoint.</summary>
     private string ModelPath => "/documentintelligence/documentModels/" + configuration.ModelId;
+    /// <summary>Builds the result path from the retained operation GUID rather than following an arbitrary remote URL.</summary>
+    /// <param name="execution">Retained provider checkpoint with immutable binding, deadline and consumed counters.</param>
+    /// <returns>The configured model result path for the saved operation GUID.</returns>
     private string ResultPath(ProviderExecutionSnapshot execution) => ModelPath + "/analyzeResults/" + execution.Progress.OperationId!.Value.ToString("D");
 
+    /// <summary>Checks finite I/O limits, retained policy/resource binding, review state and consumed budgets before an HTTP call.</summary>
+    /// <param name="execution">Retained provider checkpoint with immutable binding, deadline and consumed counters.</param>
+    /// <param name="limits">Finite input, response and retry-delay bounds for one Azure call.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     private void Validate(ProviderExecutionSnapshot execution, AzureCallLimits limits, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -75,6 +155,15 @@ public sealed partial class AzureDocumentClient
     }
 
     /// <summary>One authenticated SDK-pipeline request, with no internal polling loop or retry owner.</summary>
+    /// <param name="execution">Retained provider checkpoint with immutable binding, deadline and consumed counters.</param>
+    /// <param name="limits">Finite input, response and retry-delay bounds for one Azure call.</param>
+    /// <param name="method">Single HTTP method executed through the authenticated SDK pipeline.</param>
+    /// <param name="path">Same-origin relative Azure operation path assembled by this adapter.</param>
+    /// <param name="content">Exact content bytes consumed by this operation.</param>
+    /// <param name="submission">Whether this call reserves or performs a remote analyze POST rather than a read.</param>
+    /// <param name="pdf">Whether this request retrieves PDF bytes rather than JSON status.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding observed acceptance/status knowledge, bounded result bytes and optional retry timing from one HTTP call.</returns>
     private async Task<AzureCallResult> Send(ProviderExecutionSnapshot execution, AzureCallLimits limits, RequestMethod method,
         string path, ReadOnlyMemory<byte> content, bool submission, bool pdf, CancellationToken ct)
     {
@@ -149,6 +238,10 @@ public sealed partial class AzureDocumentClient
         { return new(submission ? AzureCallDisposition.Ambiguous : AzureCallDisposition.Failed, Failure: AzureFailureKind.InvalidResponse); }
     }
 
+    /// <summary>Accepts only a same-host HTTPS operation location with the configured API version and a nonempty GUID.</summary>
+    /// <param name="value">Returned operation-location URL to validate against the configured origin and model path.</param>
+    /// <param name="operation">Bounded helper operation selected by the caller.</param>
+    /// <returns>True only when the returned location identifies a valid same-origin configured operation.</returns>
     private bool TryOperation(string value, out Guid operation)
     {
         operation = default;
@@ -158,6 +251,9 @@ public sealed partial class AzureDocumentClient
         var prefix = ModelPath + "/analyzeResults/";
         return uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal) && Guid.TryParseExact(uri.AbsolutePath[prefix.Length..], "D", out operation) && operation != Guid.Empty;
     }
+    /// <summary>Validates positive page numbers and ascending ranges before encoding the remote query.</summary>
+    /// <param name="pages">Optional Azure page-selection expression to validate.</param>
+    /// <returns>True only for positive page numbers and ascending ranges.</returns>
     private static bool ValidPages(string pages)
     {
         foreach (var item in pages.Split(','))
@@ -170,6 +266,11 @@ public sealed partial class AzureDocumentClient
         }
         return true;
     }
+    /// <summary>Maps HTTP status to safe failure and acceptance knowledge; uncertain POST failures remain ambiguous.</summary>
+    /// <param name="status">Observed remote HTTP status.</param>
+    /// <param name="submission">Whether this call reserves or performs a remote analyze POST rather than a read.</param>
+    /// <param name="retryAfter">Provider-supplied minimum delay, when valid.</param>
+    /// <returns>Observed acceptance/status knowledge, bounded result bytes and optional retry timing from one HTTP call.</returns>
     private static AzureCallResult Error(int status, bool submission, TimeSpan? retryAfter)
     {
         var failure = status switch
@@ -182,6 +283,9 @@ public sealed partial class AzureDocumentClient
         return new(submission ? status is 400 or 401 or 403 or 404 or 413 or 415 or 429 ? AzureCallDisposition.Rejected : AzureCallDisposition.Ambiguous
             : AzureCallDisposition.Failed, Failure: failure, HttpStatus: status, RetryAfter: retryAfter);
     }
+    /// <summary>Returns the largest valid retry delay from supported Azure retry headers.</summary>
+    /// <param name="headers">Provider response headers from which retry timing is read.</param>
+    /// <returns>The largest supported valid provider retry delay, or null when absent.</returns>
     private static TimeSpan? RetryAfter(ResponseHeaders headers)
     {
         TimeSpan? delay = null;
@@ -200,6 +304,11 @@ public sealed partial class AzureDocumentClient
         }
         return delay;
     }
+    /// <summary>Streams response bytes into a finite buffer, rejecting an oversized body.</summary>
+    /// <param name="source">Private source stream or path owned by the current operation.</param>
+    /// <param name="maximum">Maximum accepted output or response size, in bytes.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
     private static async Task<byte[]> ReadBounded(Stream? source, int maximum, CancellationToken ct)
     {
         if (source is null) return [];

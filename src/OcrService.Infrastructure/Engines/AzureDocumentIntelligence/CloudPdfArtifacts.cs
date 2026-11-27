@@ -10,8 +10,17 @@ using PaperlessAcl.Contracts;
 namespace OcrService.Infrastructure.Engines.AzureDocumentIntelligence;
 
 /// <summary>Qualifies real document bytes independently of the recognizer and local OCR engines.</summary>
+/// <param name="options">Provider-neutral document limits and dedicated conversion/extraction dependencies.</param>
+/// <param name="tools">Bounded document utilities that do not initialize a local OCR engine.</param>
+/// <param name="dependencies">Dedicated bounded extraction and conversion adapters.</param>
 public sealed class CloudPdfArtifacts(DocumentProcessingOptions options, CloudDocumentTools tools, DocumentDependencies dependencies)
 {
+    /// <summary>Preserves unselected original pages and their text when recognition covers only a leading page range.</summary>
+    /// <param name="result">Extracted text, optional archive bytes and document-extraction evidence.</param>
+    /// <param name="originalPdf">Held original or prepared PDF whose unselected tail must be preserved.</param>
+    /// <param name="analyzed">Count of leading pages included in remote recognition.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     public Task<OcrResult> CompleteSelectionAsync(OcrResult result, byte[] originalPdf, int analyzed, CancellationToken ct) =>
         tools.InScratchAsync(async scratch =>
         {
@@ -34,6 +43,8 @@ public sealed class CloudPdfArtifacts(DocumentProcessingOptions options, CloudDo
             return result with { Text = completeText, Archive = archive };
         }, ct);
 
+    /// <summary>Requires a supported output type and an available PDF/A validator before qualifying that archive intent.</summary>
+    /// <param name="requested">Saved effective OCR and document options.</param>
     public void ValidateIntent(OcrOptions requested)
     {
         if (requested.OutputType is not ("pdf" or "pdfa" or "pdfa-1" or "pdfa-2" or "pdfa-3") ||
@@ -41,6 +52,13 @@ public sealed class CloudPdfArtifacts(DocumentProcessingOptions options, CloudDo
             throw new OcrProcessingException("unsupported_profile", "OCR_CLOUD_PDFA_UNQUALIFIED", false);
     }
 
+    /// <summary>Checks extraction, archive policy and page counts, performs required PDF/A conversion/validation and compares searchable text.</summary>
+    /// <remarks>A downloaded PDF is not yet a qualified result. This stage verifies real bytes independently of Azure and returns them to the shared artifact/outbox pipeline. It does not publish events, clean durable checkpoints or apply canonical document state.</remarks>
+    /// <param name="result">Extracted text, optional archive bytes and document-extraction evidence.</param>
+    /// <param name="requested">Saved effective OCR and document options.</param>
+    /// <param name="recognized">Whether final searchable text must match recognized output.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     public Task<OcrResult> FinalizeAsync(OcrResult result, OcrOptions requested, bool recognized, CancellationToken ct) =>
         tools.InScratchAsync(async scratch =>
         {
@@ -74,6 +92,7 @@ public sealed class CloudPdfArtifacts(DocumentProcessingOptions options, CloudDo
             if (recognized)
             {
                 var text = await tools.ExtractPdfTextAsync(archive, scratch, ct);
+                // Removes whitespace solely for comparing archive text with the recognized result.
                 static string Compact(string value) => Regex.Replace(value, @"\s+", "", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
                 if (Compact(text) != Compact(result.Text)) throw CloudDocumentTools.Invalid();
             }
@@ -81,6 +100,9 @@ public sealed class CloudPdfArtifacts(DocumentProcessingOptions options, CloudDo
                 ArchiveMetadata = CloudDocumentMetadataMapper.Pdf(info) } });
         }, ct);
 
+    /// <summary>Validates bounded extraction evidence against the document contract and archive presence.</summary>
+    /// <param name="result">Extracted text, optional archive bytes and document-extraction evidence.</param>
+    /// <returns>Validated text, optional archive bytes and available extraction evidence; no canonical document is applied.</returns>
     private static OcrResult ValidateExtraction(OcrResult result)
     {
         if (result.Extraction is not { SourceMediaType: not null, Metadata: not null, ArchiveMetadata: not null } extraction ||

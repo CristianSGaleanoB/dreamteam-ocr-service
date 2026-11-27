@@ -9,9 +9,17 @@ namespace OcrService.Infrastructure.Engines;
 /// (tdf#174364) in conversion bytes only. Original input identity and Tika bytes stay unchanged.</summary>
 public static class PresentationConversionInput
 {
+    /// <summary>OPC content-type XML namespace normalized only in conversion bytes.</summary>
     private const string ContentTypes = "http://schemas.openxmlformats.org/package/2006/content-types";
+    /// <summary>Single package member containing OPC content types.</summary>
     private const string Manifest = "[Content_Types].xml";
 
+    /// <summary>Returns original bytes unless a supported presentation needs the bounded namespace-prefix compatibility repair.</summary>
+    /// <param name="input">Original document bytes supplied for processing.</param>
+    /// <param name="media">Declared original media identity.</param>
+    /// <param name="maximumBytes">Finite file or conversion byte limit.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>The exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
     public static byte[] Prepare(byte[] input, string media, int maximumBytes, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -64,5 +72,7 @@ public static class PresentationConversionInput
         }
     }
 
+    /// <summary>Creates the stable invalid presentation-input failure.</summary>
+    /// <returns>A stable safe processing failure without untrusted response content.</returns>
     private static OcrProcessingException Invalid() => new("invalid_input", "OCR_INVALID_INPUT", false);
 }

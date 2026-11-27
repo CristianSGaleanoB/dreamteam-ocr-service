@@ -1,3 +1,10 @@
+"""Bounded local JPEG-to-PDF preparation invoked by the .NET process runner.
+
+This helper performs no recognition, transport or durable coordination. Exit codes
+distinguish unsupported input, invalid/oversized content and missing dependencies;
+the caller owns process cancellation and removal of the private workspace.
+"""
+
 import math
 import sys
 import warnings
@@ -7,6 +14,14 @@ MINIMUM_RASTER_DPI = 10
 
 
 def usable_dpi(value):
+    """Return a rounded finite DPI at or above the supported raster minimum.
+
+    Args:
+        value: Embedded or requested raster DPI to check for finiteness and minimum size.
+
+    Returns:
+        Rounded supported DPI, or None when absent, nonfinite or too small.
+    """
     return (
         round(value)
         if value and math.isfinite(value) and value >= MINIMUM_RASTER_DPI
@@ -15,6 +30,18 @@ def usable_dpi(value):
 
 
 def prepare(arguments):
+    """Validate the declared JPEG and write a bounded private PDF rendition.
+
+    OCR mode prefers embedded resolution; Off preserves the implemented requested-DPI
+    behavior and attempts optional PDF/A metadata stamping. The function maps known
+    input/dependency failures to numeric exit codes rather than publishing exceptions.
+
+    Args:
+        arguments: Fixed CLI arguments supplied by the .NET utility adapter.
+
+    Returns:
+        Zero on success; a safe input, capability, capacity or dependency exit code otherwise.
+    """
     try:
         import img2pdf
         from PIL import Image, ImageFile, ImageOps
@@ -94,12 +121,25 @@ def prepare(arguments):
             with open(output, "xb") as stream:
 
                 class BoundedOutput:
+                    """Enforce the PDF byte limit while img2pdf writes to the exclusive output file."""
                     def write(self, data):
+                        """Reject a write that would exceed the configured PDF limit before forwarding bytes.
+
+                        Args:
+                            data: Bytes requested by the PDF writer.
+
+                        Returns:
+                            Number of bytes accepted by the underlying file or memory buffer.
+
+                        Raises:
+                            ValueError: The write would exceed the configured output byte limit.
+                        """
                         if stream.tell() + len(data) > maximum_output:
                             raise ValueError("OUTPUT_LIMIT")
                         return stream.write(data)
 
                     def tell(self):
+                        """Return the underlying file offset required by the PDF writer."""
                         return stream.tell()
 
                 img2pdf.convert(
@@ -120,13 +160,34 @@ def prepare(arguments):
 
 
 def stamp_pdfa(output, maximum_output):
+    """Attempt sRGB output-intent and PDF/A-2b metadata stamping within the output bound.
+
+    This best-effort compatibility step suppresses the listed stamping failures.
+    It is not an independent PDF/A conformance check.
+
+    Args:
+        output: Private output path in the caller-owned workspace.
+        maximum_output: Finite output byte limit.
+    """
     import importlib.resources
     import io
 
     import pikepdf
 
     class BoundedBuffer(io.BytesIO):
+        """Bound the in-memory compatibility-stamping output."""
         def write(self, data):
+            """Reject a metadata-stamping write beyond the configured output byte limit.
+
+            Args:
+                data: Bytes requested by the PDF writer.
+
+            Returns:
+                Number of bytes accepted by the underlying file or memory buffer.
+
+            Raises:
+                ValueError: The write would exceed the configured output byte limit.
+            """
             if self.tell() + len(data) > maximum_output:
                 raise ValueError("OUTPUT_LIMIT")
             return super().write(data)

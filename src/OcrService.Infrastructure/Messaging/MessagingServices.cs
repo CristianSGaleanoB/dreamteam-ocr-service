@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -17,23 +18,27 @@ using OcrService.Application.Providers;
 
 namespace OcrService.Infrastructure.Messaging;
 
+/// <summary>Composes optional durable request consumption, trust, artifacts and outbox publication.</summary>
 public static class MessagingServices
 {
     /// <summary>Opt-in processing composition. No broker or database is registered by default.</summary>
+    /// <param name="services">Existing dependency-injection collection to extend within the selected capability.</param>
+    /// <param name="configuration">Host configuration read without changing deployment settings.</param>
+    /// <returns>The same service collection with the enabled capability registrations.</returns>
     public static IServiceCollection AddOcrMessaging(this IServiceCollection services, IConfiguration configuration)
     {
-        var g5 = configuration.GetValue<bool>("G5:Enabled");
-        var cloud = ProviderServices.IsCloud(configuration);
+        var processingEnabled = configuration.GetValue<bool>("G5:Enabled");
+        var cloud = ProviderServices.CloudAvailable(configuration);
         if (configuration.GetValue<bool>("Broker:Enabled") &&
             (cloud || Enum.TryParse<OcrExecutionProfile>(configuration["Engine:Profile"], true, out var profile) &&
             profile == OcrExecutionProfile.General))
         {
-            if (!g5 || configuration.GetValue<bool>("Database:AllowUnencryptedIsolatedDatabase"))
+            if (!processingEnabled || configuration.GetValue<bool>("Database:AllowUnencryptedIsolatedDatabase"))
                 throw new InvalidOperationException("General processing requires G5 and verified database TLS.");
         }
-        services.AddOptions<G5AdmissionOptions>().Bind(configuration.GetSection("G5"))
+        services.AddOptions<OcrAdmissionOptions>().Bind(configuration.GetSection("G5"))
             .Validate(o => o.IsValid(), "Authoritative processing requires G5 activation.").ValidateOnStart();
-        if (g5 && (!configuration.GetValue<bool>("Broker:Enabled") || !configuration.GetValue<bool>("Trust:Enabled") ||
+        if (processingEnabled && (!configuration.GetValue<bool>("Broker:Enabled") || !configuration.GetValue<bool>("Trust:Enabled") ||
             !configuration.GetValue<bool>("Artifacts:Enabled")))
             throw new InvalidOperationException("G5 requires explicit broker, G3 trust and I4 artifact activation.");
         if (!configuration.GetValue<bool>("Broker:Enabled")) return services;
@@ -52,57 +57,70 @@ public static class MessagingServices
         if (trusted) AddTrust(services, configuration);
         services.AddSingleton<IEventStreams>(provider => new ValkeyEventStreams(provider.GetRequiredService<ValkeyConnection>(),
             provider.GetRequiredService<IOptions<BrokerOptions>>().Value, trusted ? provider.GetRequiredService<EventSigner>() : null));
-        if (g5)
+        if (processingEnabled)
         {
             services.TryAddSingleton(provider =>
             {
                 var engine = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
-                return new G5Contracts(CanonicalCatalog.Verify(engine.ContractsRoot), engine.ManifestSha256,
+                return new OcrEventContracts(CanonicalCatalog.Verify(engine.ContractsRoot), engine.ManifestSha256,
                     engine.MultiformatEnabled ? engine.MultiformatManifestSha256 : null);
             });
-            services.AddSingleton<G5JobEventContracts>();
+            services.AddSingleton(provider =>
+            {
+                var engine = provider.GetRequiredService<IOptions<EngineOptions>>().Value;
+                var options = OcrProviderConfiguration.Bind(configuration);
+                List<OcrProviderPolicy> policies = [new(OcrProviderPolicy.Local, 1, engine.ManifestSha256, engine.ManifestSha256)];
+                if (engine.MultiformatEnabled && engine.MultiformatManifestSha256 != engine.ManifestSha256)
+                    policies.Add(new(OcrProviderPolicy.Local, 1, engine.MultiformatManifestSha256, engine.MultiformatManifestSha256));
+                if (cloud) policies.Add(provider.GetRequiredService<ProviderExecutionBinding>().Policy);
+                return new OcrProviderResolver(options, policies);
+            });
+            services.AddSingleton<OcrJobEventContracts>();
             services.AddSingleton<IJobStore>(provider => new PostgresJobStore(provider.GetRequiredService<PostgresDatabase>(),
-                provider.GetRequiredService<G5JobEventContracts>()));
-            services.AddSingleton(provider => new G5JobProcessor(provider.GetRequiredService<G5Contracts>(),
+                provider.GetRequiredService<OcrJobEventContracts>()));
+            services.AddSingleton(provider => new OcrJobProcessor(provider.GetRequiredService<OcrEventContracts>(),
                 provider.GetRequiredService<OcrService.Application.Artifacts.IArtifactStore>(),
-                cloud ? null : provider.GetRequiredService<OcrService.Application.Engines.IOcrProcessor>(),
-                cloud ? null : provider.GetRequiredService<IOptions<EngineOptions>>().Value,
+                provider.GetRequiredService<OcrService.Application.Engines.IOcrProcessor>(),
+                provider.GetRequiredService<IOptions<EngineOptions>>().Value,
                 cloud ? provider.GetRequiredService<IProviderExecution>() : null));
-            services.AddSingleton(provider => new G5JobExecution(provider.GetRequiredService<IJobStore>(),
-                provider.GetRequiredService<G5JobEventContracts>(), provider.GetRequiredService<G5JobProcessor>(),
+            services.AddSingleton(provider => new OcrJobExecutor(provider.GetRequiredService<IJobStore>(),
+                provider.GetRequiredService<OcrJobEventContracts>(), provider.GetRequiredService<OcrJobProcessor>(),
                 provider.GetRequiredService<OcrService.Application.Artifacts.IArtifactStore>(),
                 provider.GetRequiredService<IOptions<DeliveryOptions>>().Value,
                 cloud ? provider.GetRequiredService<IProviderExecutionStore>() : null));
-            services.AddSingleton(provider => new G5RequestWorker(provider.GetRequiredService<IEventStreams>(),
+            services.AddSingleton(provider => new OcrRequestWorker(provider.GetRequiredService<IEventStreams>(),
                 provider.GetRequiredService<IJobStore>(), provider.GetRequiredService<IOutbox>(),
-                provider.GetRequiredService<G5JobEventContracts>(), provider.GetRequiredService<G5JobExecution>(),
+                provider.GetRequiredService<OcrJobEventContracts>(), provider.GetRequiredService<OcrJobExecutor>(),
                 provider.GetRequiredService<EventVerifier>(), provider.GetRequiredService<IOptions<BrokerOptions>>().Value,
-                provider.GetRequiredService<IOptions<DeliveryOptions>>().Value, provider.GetRequiredService<ILogger<G5RequestWorker>>(),
-                provider.GetRequiredService<IOptions<G5AdmissionOptions>>().Value,
-                cloud ? null : provider.GetRequiredService<IOptions<EngineOptions>>().Value,
-                cloud ? provider.GetRequiredService<IProviderExecutionStore>() : null, cloud));
+                provider.GetRequiredService<IOptions<DeliveryOptions>>().Value, provider.GetRequiredService<ILogger<OcrRequestWorker>>(),
+                provider.GetRequiredService<IOptions<OcrAdmissionOptions>>().Value,
+                provider.GetRequiredService<IOptions<EngineOptions>>().Value,
+                cloud ? provider.GetRequiredService<IProviderExecutionStore>() : null, cloud,
+                provider.GetRequiredService<OcrProviderResolver>()));
             services.AddSingleton(provider => new OcrOutboxPublisher(provider.GetRequiredService<IEventStreams>(),
                 provider.GetRequiredService<IOutbox>(), provider.GetRequiredService<EventContracts>(),
                 provider.GetRequiredService<IOptions<DeliveryOptions>>().Value, provider.GetRequiredService<ILogger<OcrOutboxPublisher>>(),
-                provider.GetRequiredService<G5JobEventContracts>()));
-            services.AddHostedService(provider => provider.GetRequiredService<G5RequestWorker>());
+                provider.GetRequiredService<OcrJobEventContracts>()));
+            services.AddHostedService(provider => provider.GetRequiredService<OcrRequestWorker>());
             services.AddHostedService(provider => provider.GetRequiredService<OcrOutboxPublisher>());
             return services;
         }
         services.AddSingleton<ISyntheticJobProcessor>(provider => new TransportTestProcessor(provider.GetRequiredService<EventContracts>(), true));
-        services.AddSingleton(provider => new OcrRequestWorker(provider.GetRequiredService<IEventStreams>(), provider.GetRequiredService<IJobStore>(),
+        services.AddSingleton(provider => new SyntheticOcrRequestWorker(provider.GetRequiredService<IEventStreams>(), provider.GetRequiredService<IJobStore>(),
             provider.GetRequiredService<IOutbox>(), provider.GetRequiredService<ISyntheticJobProcessor>(), provider.GetRequiredService<EventContracts>(),
             provider.GetRequiredService<IOptions<BrokerOptions>>().Value, provider.GetRequiredService<IOptions<DeliveryOptions>>().Value,
-            provider.GetRequiredService<ILogger<OcrRequestWorker>>(), trusted ? provider.GetRequiredService<EventVerifier>() : null));
+            provider.GetRequiredService<ILogger<SyntheticOcrRequestWorker>>(), trusted ? provider.GetRequiredService<EventVerifier>() : null));
         services.AddSingleton(provider => new OcrOutboxPublisher(provider.GetRequiredService<IEventStreams>(), provider.GetRequiredService<IOutbox>(),
             provider.GetRequiredService<EventContracts>(), provider.GetRequiredService<IOptions<DeliveryOptions>>().Value,
             provider.GetRequiredService<ILogger<OcrOutboxPublisher>>()));
-        services.AddHostedService(provider => provider.GetRequiredService<OcrRequestWorker>());
+        services.AddHostedService(provider => provider.GetRequiredService<SyntheticOcrRequestWorker>());
         services.AddHostedService(provider => provider.GetRequiredService<OcrOutboxPublisher>());
         return services;
     }
 
     /// <summary>G3 trust material is validated at startup; any failure stops the host (fail closed).</summary>
+    /// <param name="services">Existing dependency-injection collection to extend within the selected capability.</param>
+    /// <param name="configuration">Host configuration read without changing deployment settings.</param>
     private static void AddTrust(IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<TrustOptions>().Bind(configuration.GetSection("Trust"))
