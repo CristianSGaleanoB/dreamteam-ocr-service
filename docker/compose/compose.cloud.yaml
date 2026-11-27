@@ -1,0 +1,42 @@
+# Azure provider overlay for the unified OCR Service runtime.
+# Sets Azure Document Intelligence as the selected provider on the existing
+# ocr-service. Reuses the shared database, broker, Keycloak, and conversion
+# services from compose.runtime.yaml / compose.standalone.yaml. No separate
+# cloud database, broker, Keycloak, or conversion service is created.
+services:
+  ocr-service:
+    env_file:
+      - ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}/azure.env
+    environment:
+      Ocr__Provider: ${SD6_OCR_PROVIDER:-azure-document-intelligence}
+      Ocr__CloudEnabled: 'true'
+      Ocr__AllowedProviders__0: local
+      Ocr__AllowedProviders__1: azure-document-intelligence
+      Ocr__PolicyManifestPath: /run/ocr-policy/cloud-manifest.json
+      Ocr__PolicyManifestSha256: ${SD6_CLOUD_MANIFEST_SHA256:?Measured cloud manifest SHA-256 required}
+      AzureDocumentIntelligence__ApiKeyFile: /run/ocr-signing/azure-api-key
+    healthcheck:
+      test: [CMD, dotnet, OcrService.Api.dll, --probe-liveness]
+    volumes:
+      - type: bind
+        source: ${SD6_AZURE_KEY_FILE:?Configure the private key-file path}
+        target: /run/azure-input/api-key
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_CLOUD_POLICY_DIR:-${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}/build}/cloud-manifest.json
+        target: /run/ocr-policy/cloud-manifest.json
+        read_only: true
+        bind: {create_host_path: false}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        key_dir=$$(mktemp -d /run/ocr-signing/key.XXXXXXXXXX)
+        cat /run/ocr-worker/event-signing.pem > "$$key_dir/event-signing.pem"
+        cat /run/azure-input/api-key > "$$key_dir/azure-api-key"
+        export Trust__SigningKeyPath="$$key_dir/event-signing.pem"
+        export AzureDocumentIntelligence__ApiKeyFile="$$key_dir/azure-api-key"
+        exec "$$@"
+      - --

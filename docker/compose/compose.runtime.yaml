@@ -5,6 +5,7 @@ services:
     extends: {file: compose.yaml, service: ocr-service}
     build:
       context: ../..
+      target: multiformat
     image: sd6-ocr-local/ocr-service:local
     init: true
     ports: !override []

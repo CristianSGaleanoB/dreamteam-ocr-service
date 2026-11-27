@@ -3,7 +3,7 @@
 services:
   ocr-service:
     extends:
-      file: compose.ocr-runtime.yaml
+      file: compose.runtime.yaml
       service: ocr-service
     ports: !override []
 
@@ -139,17 +139,17 @@ services:
 
   ocr-db:
     extends:
-      file: compose.ocr-runtime.yaml
+      file: compose.runtime.yaml
       service: ocr-db
 
   g5-broker:
     extends:
-      file: compose.ocr-runtime.yaml
+      file: compose.runtime.yaml
       service: g5-broker
 
   ocr-migrate:
     extends:
-      file: compose.ocr-runtime.yaml
+      file: compose.runtime.yaml
       service: ocr-migrate
 
   # Reuse the unchanged realm and TLS-only Keycloak service from compose.iam.yaml.
