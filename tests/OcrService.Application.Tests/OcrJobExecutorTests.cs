@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -9,9 +10,9 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Application.Tests;
 
-public sealed class G5JobExecutionTests
+public sealed class OcrJobExecutorTests
 {
-    private readonly G5Contracts contracts;
+    private readonly OcrEventContracts contracts;
     private readonly Store jobs;
     private readonly Artifacts artifacts;
     private readonly Engine engine;
@@ -21,7 +22,7 @@ public sealed class G5JobExecutionTests
     private readonly DeliveryOptions options = new()
         { MaximumPublicationAttempts = 3, MaximumDeliveryCount = 3, PublicationBackoffMilliseconds = 10, LeaseRenewalMilliseconds = 10 };
 
-    public G5JobExecutionTests()
+    public OcrJobExecutorTests()
     {
         var catalog = Path.Combine(AppContext.BaseDirectory, "catalog");
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors/g5.v2.json")));
@@ -34,13 +35,13 @@ public sealed class G5JobExecutionTests
         value["payload"]!["input"]!["digest"] = Digest(artifacts.Input);
         value["payload"]!["input"]!["byte_length"] = artifacts.Input.Length;
         var request = contracts.Read(value.ToJsonString());
-        var key = new G5JobEventContracts(contracts).ReadRequest(request).Job;
+        var key = new OcrJobEventContracts(contracts).ReadRequest(request).Job;
         var lease = new ExecutionLease(key, Guid.NewGuid(), "test-worker", DateTimeOffset.UtcNow.AddMinutes(1), 1);
         jobs = new(new(key, request, JobState.Leased, 1, lease, null), calls);
         engine = new(calls);
     }
 
-    private G5JobExecution Executor() => new(jobs, new(contracts), new(contracts, artifacts, engine), artifacts, options);
+    private OcrJobExecutor Executor() => new(jobs, new(contracts), new(contracts, artifacts, engine), artifacts, options);
     private Task<CompletionDisposition> Run(CancellationToken ct = default) => Executor().ExecuteAsync(jobs.OriginalLease, outcomeId, executionDeadline, ct);
     private static string Digest(ReadOnlySpan<byte> content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
@@ -65,7 +66,7 @@ public sealed class G5JobExecutionTests
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog/vectors/g5.v3.json")));
         var request = JsonNode.Parse(jobs.Snapshot!.RequestBody)!;
-        request["schema_id"] = G5Contracts.GeneralSchemaId;
+        request["schema_id"] = OcrEventContracts.GeneralSchemaId;
         request["event_version"] = 4;
         request["snapshot"] = JsonNode.Parse(vector.RootElement.GetProperty("request").GetProperty("snapshot").GetRawText());
         request["snapshot"]!["required_outputs"]!["archive_intent"] = false;

@@ -4,8 +4,13 @@ namespace OcrService.Infrastructure.Persistence;
 
 /// <summary>Read-only diagnostic query over the service's own job table. It opens no transaction,
 /// takes no row lock and never touches leases, the outbox or event identities.</summary>
+/// <param name="database">Service-owned PostgreSQL connection and transaction boundary.</param>
 public sealed class PostgresJobStatusReader(PostgresDatabase database) : IJobStatusReader
 {
+    /// <summary>Returns the highest stored generation for a request without mutating jobs, leases or outcomes.</summary>
+    /// <param name="requestId">Stable request identifier retained across delivery and recovery.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the highest stored generation and its diagnostic evidence, or null.</returns>
     public Task<JobStatusRecord?> ReadLatestAsync(Guid requestId, CancellationToken cancellationToken) =>
         database.ReadAsync(async (connection, ct) =>
         {

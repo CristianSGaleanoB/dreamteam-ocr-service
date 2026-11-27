@@ -5,11 +5,21 @@ namespace OcrService.Application.Tests;
 public sealed class CheckpointStorageOptionsTests
 {
     [Fact]
-    public void StorageAndRetentionRequireExplicitFiniteConfiguration()
+    public void DefaultOptionsAreValidAndExplicitFiniteConfigurationIsAccepted()
     {
-        Assert.False(new CheckpointStorageOptions().IsValid());
+        Assert.True(new CheckpointStorageOptions().IsValid());
         Assert.True(new CheckpointStorageOptions
         { MaximumRetainedBytes = 10000, MaximumBytesPerExecution = 5000, MaximumPayloadBytes = 2000, TerminalRetentionSeconds = 60 }.IsValid());
+    }
+
+    [Fact]
+    public void DefaultsMatchTheApprovedAzureOnboardingValues()
+    {
+        var options = new CheckpointStorageOptions();
+        Assert.Equal(1_073_741_824, options.MaximumRetainedBytes);
+        Assert.Equal(67_108_864, options.MaximumBytesPerExecution);
+        Assert.Equal(20_971_520, options.MaximumPayloadBytes);
+        Assert.Equal(86_400, options.TerminalRetentionSeconds);
     }
 
     [Theory]

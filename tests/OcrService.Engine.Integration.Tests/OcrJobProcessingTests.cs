@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
@@ -12,15 +13,15 @@ using PaperlessAcl.Contracts;
 namespace OcrService.Engine.Integration.Tests;
 
 [SupportedOSPlatform("linux")]
-public sealed class G5JobProcessingTests(G5TestEnvironment environment) : IClassFixture<G5TestEnvironment>
+public sealed class OcrJobProcessingTests(OcrTestEnvironment environment) : IClassFixture<OcrTestEnvironment>
 {
     [Theory]
     [InlineData("recognition.pdf", false)]
     [InlineData("blank.pdf", true)]
-    public async Task Real_engine_and_I4_artifacts_prepare_a_correlated_G5_outcome(string filename, bool empty)
+    public async Task Real_engine_and_I4_artifacts_prepare_a_correlated_Ocr_outcome(string filename, bool empty)
     {
         var test = await Prepare(filename);
-        var outcome = await new G5JobProcessor(test.Contracts, test.Store, environment.Processor(test.Options))
+        var outcome = await new OcrJobProcessor(test.Contracts, test.Store, environment.Processor(test.Options))
             .ProcessAsync(test.Request, Guid.NewGuid(), "svc-processing", "svc-producer");
         using var request = JsonDocument.Parse(test.Request);
         Assert.Equal("new", test.Contracts.ValidateOutcome(test.Request, outcome, 1,
@@ -56,7 +57,7 @@ public sealed class G5JobProcessingTests(G5TestEnvironment environment) : IClass
     }
 
     [Fact]
-    public async Task General_engine_processes_digital_pdf_through_existing_G5_job_and_artifact_path()
+    public async Task General_engine_processes_digital_pdf_through_existing_Ocr_job_and_artifact_path()
     {
         // The synthetic profile rejects this fixture; General must not inherit that engine restriction.
         var test = await Prepare("digital.pdf");
@@ -103,7 +104,7 @@ public sealed class G5JobProcessingTests(G5TestEnvironment environment) : IClass
                 new OcrService.Infrastructure.Engines.EngineProcessRunner(test.Options)),
             OcrService.Infrastructure.Contracts.CanonicalCatalog.LoadEventContracts(environment.ContractsRoot),
             test.Options);
-        var outcome = await new G5JobProcessor(test.Contracts, test.Store, processor)
+        var outcome = await new OcrJobProcessor(test.Contracts, test.Store, processor)
             .ProcessAsync(test.Request, Guid.NewGuid(), "svc-processing", "svc-producer");
         using var document = JsonDocument.Parse(outcome);
 
@@ -126,7 +127,7 @@ public sealed class G5JobProcessingTests(G5TestEnvironment environment) : IClass
     public async Task Physically_ineligible_input_returns_existing_engine_failure_without_outputs()
     {
         var test = await Prepare("digital.pdf");
-        using var outcome = JsonDocument.Parse(await new G5JobProcessor(test.Contracts, test.Store, environment.Processor(test.Options))
+        using var outcome = JsonDocument.Parse(await new OcrJobProcessor(test.Contracts, test.Store, environment.Processor(test.Options))
             .ProcessAsync(test.Request, Guid.NewGuid(), "svc-processing", "svc-producer"));
         Assert.Equal("OcrFailed", outcome.RootElement.GetProperty("event_type").GetString());
         Assert.Equal("OCR_UNSUPPORTED_PROFILE", outcome.RootElement.GetProperty("payload").GetProperty("safe_code").GetString());
@@ -140,7 +141,7 @@ public sealed class G5JobProcessingTests(G5TestEnvironment environment) : IClass
         var test = await Prepare("recognition.pdf");
         await test.Store.ReleaseHoldAsync(test.RequestId, "svc-processing", CancellationToken.None);
         var error = await Assert.ThrowsAsync<ArtifactException>(() =>
-            new G5JobProcessor(test.Contracts, test.Store, environment.Processor(test.Options))
+            new OcrJobProcessor(test.Contracts, test.Store, environment.Processor(test.Options))
                 .ProcessAsync(test.Request, Guid.NewGuid(), "svc-processing", "svc-producer"));
         Assert.Equal("HOLD_REQUIRED", error.Code);
         Assert.False(Directory.Exists(Path.Combine(test.Root, "ocr", test.RequestId.ToString(), "working_archive")));
@@ -150,7 +151,7 @@ public sealed class G5JobProcessingTests(G5TestEnvironment environment) : IClass
     private async Task<Case> Prepare(string filename)
     {
         var options = environment.Options();
-        var contracts = new G5Contracts(Path.Combine(environment.ContractsRoot, "catalog"), options.ManifestSha256);
+        var contracts = new OcrEventContracts(Path.Combine(environment.ContractsRoot, "catalog"), options.ManifestSha256);
         using var vectors = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(environment.ContractsRoot, "catalog", "vectors", "g5.v2.json")));
         var request = JsonNode.Parse(vectors.RootElement.GetProperty("cases").EnumerateArray()
             .Single(c => c.GetProperty("id").GetString() == "valid-request").GetProperty("raw").GetString()!)!.AsObject();
@@ -159,7 +160,7 @@ public sealed class G5JobProcessingTests(G5TestEnvironment environment) : IClass
         request["snapshot"]!["engine_manifest"]!["digest"] = options.ManifestSha256;
         request["options_digest"] = contracts.ReadSnapshot(request["snapshot"]!.ToJsonString()).OptionsDigest;
         var input = environment.Input(filename);
-        var digest = G5TestEnvironment.Digest(input);
+        var digest = OcrTestEnvironment.Digest(input);
         request["checksum"]!["digest"] = digest;
         request["payload"]!["input"]!["digest"] = digest;
         request["payload"]!["input"]!["byte_length"] = input.Length;
@@ -187,6 +188,6 @@ public sealed class G5JobProcessingTests(G5TestEnvironment environment) : IClass
         return content;
     }
 
-    private sealed record Case(G5Contracts Contracts, FileSystemArtifactStore Store, EngineOptions Options,
+    private sealed record Case(OcrEventContracts Contracts, FileSystemArtifactStore Store, EngineOptions Options,
         string Request, Guid RequestId, string Root);
 }

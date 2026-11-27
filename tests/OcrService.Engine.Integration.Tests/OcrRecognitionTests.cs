@@ -2,7 +2,7 @@ using OcrService.Application.Engines;
 
 namespace OcrService.Engine.Integration.Tests;
 
-public class G5RecognitionTests(G5TestEnvironment environment) : IClassFixture<G5TestEnvironment>
+public class OcrRecognitionTests(OcrTestEnvironment environment) : IClassFixture<OcrTestEnvironment>
 {
     [Theory]
     [InlineData("recognition.pdf", false)]
@@ -35,7 +35,7 @@ public class G5RecognitionTests(G5TestEnvironment environment) : IClassFixture<G
     [InlineData("encrypted.pdf", "OCR_UNSUPPORTED_PROFILE")]
     [InlineData("digital.pdf", "OCR_UNSUPPORTED_PROFILE")]
     [InlineData("corrupt.pdf", "OCR_INVALID_INPUT")]
-    public async Task PhysicalInputOutsideG5CannotReachOcr(string filename, string code)
+    public async Task PhysicalInputOutsideOcrCannotReachOcr(string filename, string code)
     {
         var options = environment.Options();
         options.Executable = environment.FakeEngine("raise RuntimeError('OCR must not execute')\n");

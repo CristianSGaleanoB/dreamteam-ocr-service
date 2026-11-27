@@ -106,7 +106,7 @@ public sealed class JobStatusQueryTests
     [InlineData("g5.v3.json", JobState.Completed, DiagnosticJobState.Failed)]
     [InlineData("g5.v4.json", JobState.Completed, DiagnosticJobState.Failed)]
     [InlineData("g5.v5.json", JobState.Completed, DiagnosticJobState.Failed)]
-    public async Task VersionedG5JobsUseTheirPinnedValidator(string vectorFile, JobState stored, DiagnosticJobState expected)
+    public async Task VersionedOcrJobsUseTheirPinnedValidator(string vectorFile, JobState stored, DiagnosticJobState expected)
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog/vectors", vectorFile)));
         var root = vector.RootElement;
@@ -148,7 +148,7 @@ public sealed class JobStatusQueryTests
     [Theory]
     [InlineData("g5.v2.json")]
     [InlineData("g5.v5.json")]
-    public async Task G5SuccessfulOutcomesExposeOnlyDiagnosticState(string vectorFile)
+    public async Task OcrSuccessfulOutcomesExposeOnlyDiagnosticState(string vectorFile)
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog/vectors", vectorFile)));
         var root = vector.RootElement;

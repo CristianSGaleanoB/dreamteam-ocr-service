@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -164,12 +165,12 @@ public sealed class MultiformatEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task ActualTextExtractionTraversesG5WithBoundMetadataAndArtifactIdentity()
+    public async Task ActualTextExtractionTraversesOcrWithBoundMetadataAndArtifactIdentity()
     {
         var options = Options();
         var catalog = Path.Combine(AppContext.BaseDirectory, "contracts/catalog");
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors/g5.v5.json")));
-        var contracts = new G5Contracts(catalog, vector.RootElement.GetProperty("engine_digest").GetString()!, vector.RootElement.GetProperty("multiformat_engine_digest").GetString());
+        var contracts = new OcrEventContracts(catalog, vector.RootElement.GetProperty("engine_digest").GetString()!, vector.RootElement.GetProperty("multiformat_engine_digest").GetString());
         var request = JsonNode.Parse(vector.RootElement.GetProperty("request").GetRawText())!;
         var input = Encoding.UTF8.GetBytes("# Invoice 12345\nIndependent actual text extraction.\n");
         var digest = Convert.ToHexStringLower(SHA256.HashData(input));
@@ -185,7 +186,7 @@ public sealed class MultiformatEngineTests : IDisposable
         using var engine = new MultiformatEngine(new UnavailableOcr(), options, new(http, http));
         var artifacts = new ActualTextArtifacts(input);
         var processor = new OcrProcessor(engine, new(catalog), options);
-        var outcome = await new G5JobProcessor(contracts, artifacts, processor, options).ProcessAsync(
+        var outcome = await new OcrJobProcessor(contracts, artifacts, processor, options).ProcessAsync(
             request.ToJsonString(), Guid.NewGuid(), "svc-in", "svc-out");
         using var parsed = JsonDocument.Parse(outcome);
         Assert.Equal("OcrCompleted", parsed.RootElement.GetProperty("event_type").GetString());
@@ -272,7 +273,7 @@ public sealed class MultiformatEngineTests : IDisposable
         {
             revision = "multiformat/1", base_engine_manifest_sha256 = options.ManifestSha256,
             contract_manifest_sha256 = OcrService.Infrastructure.Contracts.CanonicalCatalog.PinnedManifestSha256,
-            assemblies = new[] { typeof(MultiformatEngine).Assembly, typeof(OcrProcessor).Assembly, typeof(G5Contracts).Assembly }
+            assemblies = new[] { typeof(MultiformatEngine).Assembly, typeof(OcrProcessor).Assembly, typeof(OcrEventContracts).Assembly }
                 .ToDictionary(assembly => assembly.GetName().Name!, assembly => Hash(assembly.Location)),
             dependency_locks = new[] { "engine-requirements.txt", "multiformat-requirements.txt" }
                 .ToDictionary(name => name, name => Hash(Path.Combine(options.ContractsRoot, name))),

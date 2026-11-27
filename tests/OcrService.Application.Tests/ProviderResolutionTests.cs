@@ -86,11 +86,19 @@ public sealed class ProviderResolutionTests
         Assert.False(result.IsExecutable);
     }
 
-    [Fact]
-    public void NewRequestCannotUseAnotherProvidersRegisteredPolicy()
+    [Theory]
+    [InlineData("local")]
+    [InlineData("azure-document-intelligence")]
+    public void OneResolverSelectsBothAvailableProvidersPerRequest(string selected)
     {
         Assert.Throws<InvalidOperationException>(() => Resolver().ResolveNewRequest(Azure.ManifestDigest));
-        Assert.Throws<InvalidOperationException>(() => Resolver(CloudOptions()).ResolveNewRequest(Local.ManifestDigest));
+        var options = CloudOptions();
+        options.Provider = selected;
+        var resolver = Resolver(options);
+        Assert.Equal(Local, resolver.ResolveNewRequest(Local.ManifestDigest).Policy);
+        Assert.Equal(Azure, resolver.ResolveNewRequest(Azure.ManifestDigest).Policy);
+        Assert.Equal(Local, resolver.ResolveNewRequest(Local.ManifestDigest).Policy);
+        Assert.Equal(Azure, resolver.ResolveAcceptedRequest(Azure).Policy);
     }
 
     [Theory]

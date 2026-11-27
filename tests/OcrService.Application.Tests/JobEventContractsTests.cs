@@ -9,7 +9,7 @@ public sealed class JobEventContractsTests
 {
     private readonly string request;
     private readonly string outcome;
-    private readonly G5JobEventContracts g5;
+    private readonly OcrJobEventContracts ocrContracts;
     private readonly SyntheticJobEventContracts synthetic = new(new(Path.Combine(AppContext.BaseDirectory, "catalog")));
 
     public JobEventContractsTests()
@@ -19,27 +19,27 @@ public sealed class JobEventContractsTests
         var cases = vectors.RootElement.GetProperty("cases").EnumerateArray().ToArray();
         request = cases.Single(c => c.GetProperty("id").GetString() == "valid-request").GetProperty("raw").GetString()!;
         outcome = cases.Single(c => c.GetProperty("id").GetString() == "valid-completed").GetProperty("raw").GetString()!;
-        g5 = new(new(catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!));
+        ocrContracts = new(new(catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!));
     }
 
     [Fact]
-    public void Reads_G5_identity_and_validates_pair_without_changing_canonical_contract()
+    public void Reads_Ocr_identity_and_validates_pair_without_changing_canonical_contract()
     {
-        var admitted = g5.ReadRequest(request);
-        var completed = g5.ReadOutcome(outcome);
+        var admitted = ocrContracts.ReadRequest(request);
+        var completed = ocrContracts.ReadOutcome(outcome);
         Assert.Equal(new JobKey(Guid.Parse("22222222-2222-4222-8222-222222222222"), 1), admitted.Job);
         Assert.Equal(admitted.Job, completed.Job);
         Assert.NotEqual(admitted.EventId, completed.EventId);
         Assert.Equal(JsonCanonicalization.Digest(request), admitted.Fingerprint);
         Assert.Equal(JsonCanonicalization.Digest(outcome), completed.Fingerprint);
-        g5.ValidateBinding(request, outcome);
+        ocrContracts.ValidateBinding(request, outcome);
     }
 
     [Fact]
     public void Canonical_equivalent_JSON_has_one_fingerprint()
     {
         var formatted = JsonNode.Parse(request)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-        Assert.Equal(g5.ReadRequest(request), g5.ReadRequest(formatted));
+        Assert.Equal(ocrContracts.ReadRequest(request), ocrContracts.ReadRequest(formatted));
     }
 
     [Theory]
@@ -50,29 +50,29 @@ public sealed class JobEventContractsTests
     {
         var changed = JsonNode.Parse(outcome)!;
         changed[field] = value;
-        Assert.Throws<ContractException>(() => g5.ValidateBinding(request, changed.ToJsonString()));
+        Assert.Throws<ContractException>(() => ocrContracts.ValidateBinding(request, changed.ToJsonString()));
     }
 
     [Fact]
     public void Request_and_outcome_channels_cannot_be_interchanged()
     {
-        Assert.Throws<ContractException>(() => g5.ReadOutcome(request));
-        Assert.Throws<ContractException>(() => g5.ReadRequest(outcome));
+        Assert.Throws<ContractException>(() => ocrContracts.ReadOutcome(request));
+        Assert.Throws<ContractException>(() => ocrContracts.ReadRequest(outcome));
     }
 
     [Fact]
-    public void Default_synthetic_validator_never_admits_G5()
+    public void Default_synthetic_validator_never_admits_Ocr()
     {
         Assert.Throws<ContractException>(() => synthetic.ReadRequest(request));
         Assert.Throws<ContractException>(() => synthetic.ReadOutcome(outcome));
     }
 
     [Fact]
-    public void G5_validator_never_admits_the_synthetic_v1_lane()
+    public void Ocr_validator_never_admits_the_synthetic_v1_lane()
     {
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog/vectors/events.v1.json")));
         var raw = vectors.RootElement[0].GetProperty("instance").GetRawText();
-        Assert.Throws<ContractException>(() => g5.ReadRequest(raw));
+        Assert.Throws<ContractException>(() => ocrContracts.ReadRequest(raw));
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class JobEventContractsTests
     {
         var changed = JsonNode.Parse(request)!;
         changed["snapshot"]!["engine_manifest"]!["digest"] = new string('b', 64);
-        Assert.Equal("ENGINE_BINDING", Assert.Throws<ContractException>(() => g5.ReadRequest(changed.ToJsonString())).Code);
+        Assert.Equal("ENGINE_BINDING", Assert.Throws<ContractException>(() => ocrContracts.ReadRequest(changed.ToJsonString())).Code);
     }
 
     [Fact]
@@ -93,10 +93,10 @@ public sealed class JobEventContractsTests
     }
 
     [Fact]
-    public void Oversized_G5_body_is_rejected_before_durable_processing()
+    public void Oversized_Ocr_body_is_rejected_before_durable_processing()
     {
         Assert.Equal("EVENT_TOO_LARGE", Assert.Throws<ContractException>(() =>
-            g5.ReadRequest(new string(' ', OcrProtocol.MaximumEventBytes) + request)).Code);
+            ocrContracts.ReadRequest(new string(' ', OcrProtocol.MaximumEventBytes) + request)).Code);
     }
 
     [Fact]

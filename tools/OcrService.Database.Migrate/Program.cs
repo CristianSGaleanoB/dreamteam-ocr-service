@@ -14,13 +14,10 @@ Console.CancelKeyPress += (_, eventArgs) => { eventArgs.Cancel = true; cancellat
 try
 {
     var options = host.Services.GetRequiredService<IOptions<DatabaseOptions>>().Value;
-    if (builder.Configuration["Ocr:Provider"] == "azure-document-intelligence")
-    {
-        var storage = builder.Configuration.GetSection(CheckpointStorageOptions.SectionName).Get<CheckpointStorageOptions>()
-            ?? throw new ArgumentException("Checkpoint capacity is required.");
-        await PostgresMigrations.ApplyProviderExecutionAsync(options, storage, cancellation.Token);
-    }
-    else await PostgresMigrations.ApplyAsync(options, cancellation.Token);
+    var storage = new CheckpointStorageOptions();
+    builder.Configuration.GetSection(CheckpointStorageOptions.SectionName).Bind(storage);
+    if (!storage.IsValid()) throw new ArgumentException("Finite checkpoint storage capacity is required.");
+    await PostgresMigrations.ApplyProviderExecutionAsync(options, storage, cancellation.Token);
     Console.WriteLine("OCR schema migration completed.");
     return 0;
 }

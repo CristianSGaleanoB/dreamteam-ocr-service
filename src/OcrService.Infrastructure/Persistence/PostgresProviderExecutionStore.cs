@@ -6,11 +6,25 @@ using OcrService.Application.Providers;
 
 namespace OcrService.Infrastructure.Persistence;
 
+/// <summary>Persists lease-fenced cloud identity, budgets and immutable payloads separately from shared job/outbox state.</summary>
+/// <remarks>The migration guards maintain aggregate reservation and payload accounting. Expected revisions and live lease tokens fence state changes; counters cannot decrease and a saved remote operation cannot be replaced. Uncertain submission sets RequiresReview, preventing automatic progress or cleanup. Cleanup never deletes public artifacts.</remarks>
+/// <param name="database">Service-owned PostgreSQL connection and transaction boundary.</param>
+/// <param name="contracts">Validated event-contract boundary.</param>
+/// <param name="cleanupVerifier">Positive terminal-artifact proof required before checkpoint deletion; absence retains content.</param>
 public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJobEventContracts contracts,
     IProviderCheckpointCleanupVerifier? cleanupVerifier = null) : IProviderExecutionStore
 {
+    /// <summary>Transaction boundary for service-owned checkpoint and job rows.</summary>
     private readonly PostgresDatabase database = database;
+    /// <summary>Event identity validator used to bind checkpoints to the immutable admitted request.</summary>
     private readonly IJobEventContracts contracts = contracts;
+    /// <summary>Locks the live job, validates its saved provider policy and atomically reserves checkpoint capacity.</summary>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="binding">Immutable provider, resource, model and API identity.</param>
+    /// <param name="limits">Retained maximum submission attempts, status calls and read failures.</param>
+    /// <param name="reservationBytes">Checkpoint capacity reserved before execution, in bytes.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the fenced write disposition and retained execution snapshot when available.</returns>
     public async Task<ProviderWriteResult> BeginAsync(ExecutionLease lease, ProviderExecutionBinding binding,
         ProviderExecutionLimits limits, long reservationBytes, CancellationToken cancellationToken = default)
     {
@@ -62,9 +76,21 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         }, cancellationToken);
     }
 
+    /// <summary>Reads a provider snapshot under a row-locking transaction for consistent checkpoint state.</summary>
+    /// <param name="job">Exact durable request identifier and attempt generation.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the durable provider checkpoint, or null before initialization.</returns>
     public Task<ProviderExecutionSnapshot?> ReadAsync(JobKey job, CancellationToken cancellationToken = default) =>
         database.WriteAsync((connection, transaction, ct) => Read(connection, transaction, job, ct, forUpdate: true), cancellationToken);
 
+    /// <summary>Snapshots caller buffers, validates phase/counters and revision, and commits immutable payloads with a final lease fence.</summary>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="expectedRevision">Checkpoint revision required for a fenced write.</param>
+    /// <param name="progress">New durable provider phase, counters and due time.</param>
+    /// <param name="payloads">Immutable private checkpoint payloads to persist with the state transition.</param>
+    /// <param name="releaseLease">Whether a successful checkpoint update relinquishes execution ownership.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the fenced write disposition and retained execution snapshot when available.</returns>
     public async Task<ProviderWriteResult> SaveAsync(ExecutionLease lease, long expectedRevision, ProviderProgress progress,
         IReadOnlyList<ProviderPayloadWrite> payloads, bool releaseLease = false, CancellationToken cancellationToken = default)
     {
@@ -129,6 +155,11 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         }, cancellationToken);
     }
 
+    /// <summary>Reads one private payload with sequential access and verifies exact length and SHA-256 identity.</summary>
+    /// <param name="job">Exact durable request identifier and attempt generation.</param>
+    /// <param name="kind">Private checkpoint payload role to read or encode.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
     public Task<byte[]> ReadPayloadAsync(JobKey job, ProviderPayloadKind kind, CancellationToken cancellationToken = default) =>
         database.ReadAsync(async (connection, ct) =>
         {
@@ -149,6 +180,10 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
             return bytes;
         }, cancellationToken);
 
+    /// <summary>Returns due pending/expired cloud work, including admitted cloud jobs whose checkpoint initialization was interrupted.</summary>
+    /// <param name="maximum">Maximum number of eligible request-generation identities returned in this batch.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding a bounded set of exact request/generation identities eligible for this scheduling or cleanup query.</returns>
     public Task<IReadOnlyList<JobKey>> ListDueAsync(int maximum, CancellationToken cancellationToken = default)
     {
         if (maximum < 1 || maximum > database.MaximumOutboxBatch) throw new ArgumentOutOfRangeException(nameof(maximum));
@@ -168,6 +203,10 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         }, cancellationToken);
     }
 
+    /// <summary>Finds retained non-review terminal checkpoints whose minimum retention elapsed.</summary>
+    /// <param name="maximum">Maximum number of eligible request-generation identities returned in this batch.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding a bounded set of exact request/generation identities eligible for this scheduling or cleanup query.</returns>
     public Task<IReadOnlyList<JobKey>> ListCleanupCandidatesAsync(int maximum, CancellationToken cancellationToken = default)
     {
         if (maximum < 1 || maximum > database.MaximumOutboxBatch) throw new ArgumentOutOfRangeException(nameof(maximum));
@@ -187,6 +226,11 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         }, cancellationToken);
     }
 
+    /// <summary>Requires matching terminal job/outbox, positive artifact proof, retention and revision before authorizing private payload cleanup.</summary>
+    /// <param name="job">Exact durable request identifier and attempt generation.</param>
+    /// <param name="expectedRevision">Checkpoint revision required for a fenced write.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the fenced write disposition and retained execution snapshot when available.</returns>
     public async Task<ProviderWriteResult> MarkCleanupEligibleAsync(JobKey job, long expectedRevision, CancellationToken cancellationToken = default)
     {
         if (cleanupVerifier is null) return new(ProviderWriteDisposition.Conflict);
@@ -233,6 +277,11 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         }, cancellationToken);
     }
 
+    /// <summary>Deletes only eligible non-review terminal payloads and releases their capacity while retaining execution identity.</summary>
+    /// <param name="job">Exact durable request identifier and attempt generation.</param>
+    /// <param name="expectedRevision">Checkpoint revision required for a fenced write.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the fenced write disposition and retained execution snapshot when available.</returns>
     public Task<ProviderWriteResult> CleanupAsync(JobKey job, long expectedRevision, CancellationToken cancellationToken = default) =>
         database.WriteAsync(async (connection, transaction, ct) =>
         {
@@ -253,6 +302,10 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
             return new(ProviderWriteDisposition.Applied, await Read(connection, transaction, job, ct));
         }, cancellationToken);
 
+    /// <summary>Enforces phase transitions, monotonic budgets, retained operation identity and deadline/review constraints.</summary>
+    /// <param name="current">Retained checkpoint whose immutable identity and monotonic counters must be preserved.</param>
+    /// <param name="next">Proposed checkpoint progress to validate.</param>
+    /// <returns>True only when the next checkpoint preserves identity, monotonic budgets and allowed transitions.</returns>
     private static bool CanAdvance(ProviderExecutionSnapshot current, ProviderProgress next)
     {
         var old = current.Progress; var limits = current.Limits;
@@ -288,6 +341,13 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         };
     }
 
+    /// <summary>Reconstructs immutable binding, persisted progress and payload descriptors from service-owned rows.</summary>
+    /// <param name="connection">Open PostgreSQL connection owned by the enclosing operation.</param>
+    /// <param name="transaction">Caller-owned transaction containing the related state changes.</param>
+    /// <param name="job">Exact durable request identifier and attempt generation.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <param name="forUpdate">Whether to lock the selected durable row within the caller's transaction.</param>
+    /// <returns>A task yielding the durable provider checkpoint, or null before initialization.</returns>
     private static async Task<ProviderExecutionSnapshot?> Read(NpgsqlConnection connection, NpgsqlTransaction? transaction,
         JobKey job, CancellationToken ct, bool forUpdate = false)
     {
@@ -318,6 +378,10 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         return value with { Payloads = descriptors.AsReadOnly() };
     }
 
+    /// <summary>Uses one transaction and maps internal capacity/lease rollback signals to explicit write dispositions.</summary>
+    /// <param name="action">Fenced provider-checkpoint mutation executed inside one owned transaction.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the fenced write disposition and retained execution snapshot when available.</returns>
     private async Task<ProviderWriteResult> Write(Func<NpgsqlConnection, NpgsqlTransaction, CancellationToken, Task<ProviderWriteResult>> action, CancellationToken ct)
     {
         try
@@ -331,9 +395,22 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         catch (LostLease) { return new(ProviderWriteDisposition.LeaseLost); }
         catch (CapacityUnavailable) { return new(ProviderWriteDisposition.CapacityUnavailable); }
     }
+    /// <summary>Internal rollback signal when the job fence expires during a checkpoint update.</summary>
     private sealed class LostLease : Exception;
+    /// <summary>Internal rollback signal for the database checkpoint-capacity guard.</summary>
     private sealed class CapacityUnavailable : Exception;
+    /// <summary>Locked live-job request identity and database timestamps used to initialize or fence checkpoints.</summary>
+    /// <param name="Body">Immutable retained request or event body.</param>
+    /// <param name="Fingerprint">Digest of canonical envelope content.</param>
+    /// <param name="Created">Durable admission timestamp from the database.</param>
+    /// <param name="Now">Current database time used for checkpoint initialization.</param>
     private sealed record OwnedJob(string Body, string Fingerprint, DateTimeOffset Created, DateTimeOffset Now);
+    /// <summary>Locks only a matching unexpired token/owner job and returns its retained request evidence.</summary>
+    /// <param name="connection">Open PostgreSQL connection owned by the enclosing operation.</param>
+    /// <param name="transaction">Caller-owned transaction containing the related state changes.</param>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the locked matching live job evidence, or null when ownership is unavailable.</returns>
     private static async Task<OwnedJob?> LockOwnedJob(NpgsqlConnection connection, NpgsqlTransaction transaction, ExecutionLease lease, CancellationToken ct)
     {
         await using var command = PostgresDatabase.Command(connection, transaction, """
@@ -344,10 +421,21 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
         await using var reader = await command.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? new(reader.GetString(0), reader.GetString(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<DateTimeOffset>(3)) : null;
     }
+    /// <summary>Rechecks live job ownership before committing checkpoint effects.</summary>
+    /// <param name="connection">Open PostgreSQL connection owned by the enclosing operation.</param>
+    /// <param name="transaction">Caller-owned transaction containing the related state changes.</param>
+    /// <param name="lease">Live fenced execution ownership for the request generation.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     private static async Task CheckFence(NpgsqlConnection connection, NpgsqlTransaction transaction, ExecutionLease lease, CancellationToken ct)
     {
         if (await LockOwnedJob(connection, transaction, lease, ct) is null) throw new LostLease();
     }
+    /// <summary>Locks the job row and requires terminal shared processing state.</summary>
+    /// <param name="connection">Open PostgreSQL connection owned by the enclosing operation.</param>
+    /// <param name="transaction">Caller-owned transaction containing the related state changes.</param>
+    /// <param name="job">Exact durable request identifier and attempt generation.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding true only when the locked shared job is terminal.</returns>
     private static async Task<bool> IsCompleted(NpgsqlConnection connection, NpgsqlTransaction transaction, JobKey job, CancellationToken ct)
     {
         await using var command = PostgresDatabase.Command(connection, transaction,
@@ -355,6 +443,9 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
             ("id", job.RequestId), ("generation", job.Generation));
         return await command.ExecuteScalarAsync(ct) is true;
     }
+    /// <summary>Requires the supported cloud provider, model/API/resource identity and positive retry budgets.</summary>
+    /// <param name="binding">Immutable provider, resource, model and API identity.</param>
+    /// <param name="limits">Retained maximum submission attempts, status calls and read failures.</param>
     private static void ValidateBinding(ProviderExecutionBinding binding, ProviderExecutionLimits limits)
     {
         ArgumentNullException.ThrowIfNull(binding); ArgumentNullException.ThrowIfNull(limits);
@@ -363,21 +454,44 @@ public sealed class PostgresProviderExecutionStore(PostgresDatabase database, IJ
             binding.ApiVersion != "2024-11-30" || limits.MaximumSubmissionAttempts < 1 || limits.MaximumStatusCalls < 1 || limits.MaximumReadFailures < 1)
             throw new ArgumentException("Invalid cloud execution binding or retry budget.");
     }
+    /// <summary>Serialized checkpoint counters and remote identities stored beside indexed phase/due columns.</summary>
+    /// <param name="SubmissionId">Identity of the fenced remote submission reservation.</param>
+    /// <param name="OperationId">Accepted Azure operation identifier, or null before positively known.</param>
+    /// <param name="SubmissionAttempts">Submission attempts already reserved.</param>
+    /// <param name="StatusCalls">Status/result-read calls already reserved.</param>
+    /// <param name="ReadFailures">Retryable read failures already consumed.</param>
+    /// <param name="RejectionStatus">Definite remote rejection status, if retained.</param>
+    /// <param name="LastFailure">Last persisted safe provider failure category.</param>
     private sealed record ProgressState(Guid? SubmissionId, Guid? OperationId, int SubmissionAttempts, int StatusCalls, int ReadFailures, int? RejectionStatus, ProviderExecutionFailure? LastFailure);
+    /// <summary>Serializes only the persisted progress counters and remote identities.</summary>
+    /// <param name="value">Current provider phase, due time, counters and remote identities.</param>
+    /// <returns>The retained progress-counter and remote-identity JSON representation.</returns>
     private static string Serialize(ProviderProgress value) => JsonSerializer.Serialize(new ProgressState(value.SubmissionId, value.OperationId,
         value.SubmissionAttempts, value.StatusCalls, value.ReadFailures, value.RejectionStatus, value.LastFailure));
+    /// <summary>Maps provider phases to their stable database spellings.</summary>
+    /// <param name="phase">Provider phase to map to its stable stored name.</param>
+    /// <returns>The stable database spelling of the provider phase.</returns>
     private static string PhaseName(ProviderExecutionPhase phase) => phase switch
     {
         ProviderExecutionPhase.SubmissionReserved => "submission_reserved", ProviderExecutionPhase.ResultReady => "result_ready",
         ProviderExecutionPhase.SubmissionUnknown => "submission_unknown", _ when Enum.IsDefined(phase) => phase.ToString().ToLowerInvariant(),
         _ => throw new ArgumentOutOfRangeException(nameof(phase))
     };
+    /// <summary>Requires an exact supported stored provider phase name.</summary>
+    /// <param name="value">Retained provider-phase database spelling.</param>
+    /// <returns>The supported provider phase matching its stored name.</returns>
     private static ProviderExecutionPhase ParsePhase(string value) => Enum.GetValues<ProviderExecutionPhase>().Single(p => PhaseName(p) == value);
+    /// <summary>Maps private payload roles to their stable database spellings.</summary>
+    /// <param name="kind">Private checkpoint payload role to read or encode.</param>
+    /// <returns>The stable database spelling of the private payload role.</returns>
     private static string PayloadName(ProviderPayloadKind kind) => kind switch
     {
         ProviderPayloadKind.PreparedInput => "prepared_input", ProviderPayloadKind.PreparedEvidence => "prepared_evidence",
         ProviderPayloadKind.ResultText => "result_text", ProviderPayloadKind.ResultEvidence => "result_evidence", ProviderPayloadKind.ResultPdf => "result_pdf",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
+    /// <summary>Requires an exact supported stored payload role.</summary>
+    /// <param name="value">Retained private checkpoint payload-role spelling.</param>
+    /// <returns>The supported private payload role matching its stored name.</returns>
     private static ProviderPayloadKind ParsePayload(string value) => Enum.GetValues<ProviderPayloadKind>().Single(p => PayloadName(p) == value);
 }

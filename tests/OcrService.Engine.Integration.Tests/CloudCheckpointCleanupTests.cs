@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using OcrService.Application.Configuration;
@@ -20,7 +21,7 @@ public sealed class CloudCheckpointCleanupTests
             var catalog = Path.Combine(AppContext.BaseDirectory, "contracts/catalog");
             var vector = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(catalog, "vectors/g5.v6.json")))!;
             var pin = vector["policy_manifest_digest"]!.GetValue<string>();
-            var contracts = G5Contracts.ForCloud(catalog, [new(new("azure-document-intelligence", 1, pin),
+            var contracts = OcrEventContracts.ForCloud(catalog, [new(new("azure-document-intelligence", 1, pin),
                 vector["cloud_engine_digest"]!.GetValue<string>())]);
             var outcome = vector["completed"]!;
             var key = new JobKey(Guid.Parse(outcome["request_id"]!.GetValue<string>()), outcome["attempt_generation"]!.GetValue<long>());

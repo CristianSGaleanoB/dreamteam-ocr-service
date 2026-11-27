@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -39,9 +40,13 @@ using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(150));
 try
 {
     var ct = deadline.Token;
-    var policy = configuration["Ocr:PolicyManifestSha256"] ?? throw new InvalidDataException();
     var root = configuration["Verification:ContractsRoot"] ?? "/app/contracts";
-    var contracts = G5Contracts.ForCloud(CanonicalCatalog.Verify(root), [new(new("azure-document-intelligence", 1, policy), policy)]);
+    var selected = configuration["Verification:Provider"] ?? "azure-document-intelligence";
+    if (selected is not ("local" or "azure-document-intelligence")) throw new InvalidDataException("Unknown verification provider.");
+    var local = selected == "local";
+    var policy = local ? string.Empty : configuration["Ocr:PolicyManifestSha256"] ?? throw new InvalidDataException();
+    var contracts = new OcrEventContracts(CanonicalCatalog.Verify(root), configuration["Engine:ManifestSha256"]!,
+        configuration["Engine:MultiformatManifestSha256"], local ? [] : [new(new("azure-document-intelligence", 1, policy), policy)]);
     var broker = configuration.GetSection("Broker").Get<BrokerOptions>() ?? throw new InvalidDataException();
     var trust = configuration.GetSection("Trust").Get<TrustOptions>() ?? throw new InvalidDataException();
     var storage = configuration.GetSection("Artifacts").Get<ArtifactStorageOptions>() ?? throw new InvalidDataException();
@@ -49,12 +54,12 @@ try
     var verifier = new EventVerifier(TrustKeyRegistry.Load(trust.RegistryPath, trust.RegistrySha256), trust.Environment, TrustParties.Acl);
     var input = await File.ReadAllBytesAsync(args[0], ct);
     var hash = Convert.ToHexStringLower(SHA256.HashData(input));
-    var vector = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "catalog/vectors/g5.v6.json"), ct))!;
+    var vector = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, local ? "catalog/vectors/g5.v5.json" : "catalog/vectors/g5.v6.json"), ct))!;
     var request = vector["request"]!.DeepClone();
     var id = Guid.NewGuid();
     request["request_id"] = id.ToString(); request["event_id"] = Guid.NewGuid().ToString(); request["correlation_id"] = Guid.NewGuid().ToString();
-    request["snapshot"]!["engine_manifest"]!["digest"] = policy;
-    request["snapshot"]!["execution_policy"]!["manifest_digest"] = policy;
+    request["snapshot"]!["engine_manifest"]!["digest"] = local ? configuration["Engine:MultiformatManifestSha256"] : policy;
+    if (!local) request["snapshot"]!["execution_policy"]!["manifest_digest"] = policy;
     var options = request["snapshot"]!["effective_options"]!;
     options["mode"] = args[2]; options["languages"] = new JsonArray("eng"); options["output_type"] = configuration["Verification:OutputType"] ?? "pdf";
     options["pages"] = configuration.GetValue<int?>("Verification:Pages"); options["clean"] = "none"; options["rotate"] = false; options["deskew"] = false; options["image_dpi"] = null;
@@ -157,7 +162,7 @@ try
             }
             await db.StreamAcknowledgeAsync(broker.OutcomeStream, group, entry.Id).WaitAsync(ct);
             Console.WriteLine(JsonSerializer.Serialize(new { request_id = id, succeeded,
-                safe_code = succeeded ? null : payload.GetProperty("safe_code").GetString(), receipt_before_ack = true }));
+                safe_code = succeeded ? null : payload.GetProperty("safe_code").GetString(), provider = selected, receipt_before_ack = true }));
             return succeeded ? 0 : 1;
         }
         await Task.Delay(100, ct);

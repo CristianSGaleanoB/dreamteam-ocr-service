@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
@@ -28,7 +29,7 @@ public sealed class FileSystemArtifactStoreTests : IDisposable
         var catalog = CanonicalCatalog.Verify(contracts);
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors", "g5.v2.json")));
         store = new FileSystemArtifactStore(new ArtifactStorageOptions { Enabled = true, Root = root },
-            new G5Contracts(catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!));
+            new OcrEventContracts(catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!));
     }
 
     public void Dispose()
@@ -84,7 +85,7 @@ public sealed class FileSystemArtifactStoreTests : IDisposable
         await store.AcquireHoldAsync(request, "svc-job", ArtifactHoldRole.ServiceProcessing, ct);
         var catalog = Path.Combine(FindServiceRoot(), "contracts", "catalog");
         FileSystemArtifactStore General(int maximum) => new(new ArtifactStorageOptions { Root = root },
-            new G5Contracts(catalog, new string('a', 64)),
+            new OcrEventContracts(catalog, new string('a', 64)),
             new EngineOptions { Profile = OcrExecutionProfile.General, MaximumInputBytes = maximum });
         Assert.Equal(bytes, await General(bytes.Length).ReadInputAsync(request, input, "svc-job", ct));
         Assert.Equal("ARTIFACT_SIZE", await Code(() => General(bytes.Length - 1).ReadInputAsync(request, input, "svc-job", ct)));
@@ -101,11 +102,11 @@ public sealed class FileSystemArtifactStoreTests : IDisposable
         var bytes = Convert.FromBase64String(vector.RootElement.GetProperty("input_content_base64").GetString()!);
         var input = With(StageInput(bytes), "media_type", "image/jpeg");
         await store.AcquireHoldAsync(request, "svc-job", ArtifactHoldRole.ServiceProcessing, ct);
-        Assert.Equal(bytes, await store.ReadInputAsync(request, input, "svc-job", G5Contracts.DocumentSchemaId, ct));
+        Assert.Equal(bytes, await store.ReadInputAsync(request, input, "svc-job", OcrEventContracts.DocumentSchemaId, ct));
         var corrupt = With(input, "digest", new string('0', 64));
-        Assert.Equal("ARTIFACT_INTEGRITY", await Code(() => store.ReadInputAsync(request, corrupt, "svc-job", G5Contracts.DocumentSchemaId, ct)));
+        Assert.Equal("ARTIFACT_INTEGRITY", await Code(() => store.ReadInputAsync(request, corrupt, "svc-job", OcrEventContracts.DocumentSchemaId, ct)));
         await store.ReleaseHoldAsync(request, "svc-job", ct);
-        Assert.Equal("HOLD_REQUIRED", await Code(() => store.ReadInputAsync(request, input, "svc-job", G5Contracts.DocumentSchemaId, ct)));
+        Assert.Equal("HOLD_REQUIRED", await Code(() => store.ReadInputAsync(request, input, "svc-job", OcrEventContracts.DocumentSchemaId, ct)));
     }
 
     [Fact]

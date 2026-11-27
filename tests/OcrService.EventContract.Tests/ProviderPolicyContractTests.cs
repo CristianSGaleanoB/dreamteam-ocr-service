@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OcrService.Infrastructure.Contracts;
@@ -10,7 +11,7 @@ public sealed class ProviderPolicyContractTests
     private static string Catalog => CanonicalCatalog.Verify(FindContracts());
     private static CloudExecutionBinding Binding => new(new("azure-document-intelligence", 1, new string('e', 64)), new string('d', 64));
     private static JsonObject Vector(string version = "v6") => JsonNode.Parse(File.ReadAllText(Path.Combine(Catalog, "vectors", $"g5.{version}.json")))!.AsObject();
-    private static G5Contracts Reader(IEnumerable<CloudExecutionBinding>? bindings = null) =>
+    private static OcrEventContracts Reader(IEnumerable<CloudExecutionBinding>? bindings = null) =>
         new(Catalog, new string('a', 64), new string('c', 64), bindings ?? [Binding]);
 
     [Fact]
@@ -23,16 +24,16 @@ public sealed class ProviderPolicyContractTests
         Assert.Equal("duplicate", reader.ValidateOutcome(request, outcome, 1,
             vector["request"]!["checksum"]!["digest"]!.GetValue<string>(), outcome));
         using var snapshot = JsonDocument.Parse(vector["request"]!["snapshot"]!.ToJsonString());
-        Assert.Equal(G5Contracts.CloudSchemaId, G5Contracts.SchemaForSnapshot(snapshot.RootElement));
-        Assert.True(G5Contracts.IsGeneralSchema(G5Contracts.CloudSchemaId));
-        Assert.Equal(7, G5Contracts.EventVersion(G5Contracts.CloudSchemaId));
+        Assert.Equal(OcrEventContracts.CloudSchemaId, OcrEventContracts.SchemaForSnapshot(snapshot.RootElement));
+        Assert.True(OcrEventContracts.IsGeneralSchema(OcrEventContracts.CloudSchemaId));
+        Assert.Equal(7, OcrEventContracts.EventVersion(OcrEventContracts.CloudSchemaId));
     }
 
     [Fact]
     public void DefaultAndEmptyRegistryCannotEnableCloudOnExistingHosts()
     {
         var body = Vector()["request"]!.ToJsonString();
-        var reader = new G5Contracts(Catalog, new string('a', 64), new string('c', 64));
+        var reader = new OcrEventContracts(Catalog, new string('a', 64), new string('c', 64));
         Assert.Equal("CLOUD_POLICY_DISABLED", Assert.Throws<ContractException>(() => reader.Read(body)).Code);
         Assert.Equal("CLOUD_POLICY_DISABLED", Assert.Throws<ContractException>(() => Reader([]).Read(body)).Code);
     }
@@ -111,13 +112,13 @@ public sealed class ProviderPolicyContractTests
     {
         var original = Vector("v5")["request"]!.ToJsonString();
         Assert.Equal(JsonCanonicalization.Canonicalize(original), Reader().Read(original));
-        Assert.Equal(new G5Contracts(Catalog, new string('a', 64), new string('c', 64)).Read(original), Reader().Read(original));
+        Assert.Equal(new OcrEventContracts(Catalog, new string('a', 64), new string('c', 64)).Read(original), Reader().Read(original));
     }
 
     [Fact]
     public void CloudOnlyCatalogRequiresNoLocalManifestAndCannotAuthorizeLocalExecution()
     {
-        var reader = G5Contracts.ForCloud(Catalog, [Binding]);
+        var reader = OcrEventContracts.ForCloud(Catalog, [Binding]);
         _ = reader.Read(Vector()["request"]!.ToJsonString());
         Assert.Equal("LOCAL_POLICY_DISABLED", Assert.Throws<ContractException>(() =>
             reader.Read(Vector("v5")["request"]!.ToJsonString())).Code);
@@ -126,9 +127,9 @@ public sealed class ProviderPolicyContractTests
     [Fact]
     public void CloudOnlyCatalogCannotStartWithoutTrustedCloudPins()
     {
-        Assert.Throws<ContractException>(() => G5Contracts.ForCloud(Catalog, []));
-        Assert.Throws<ArgumentNullException>(() => G5Contracts.ForCloud(Catalog, null!));
-        Assert.Throws<ContractException>(() => new G5Contracts(Catalog, (string)null!));
+        Assert.Throws<ContractException>(() => OcrEventContracts.ForCloud(Catalog, []));
+        Assert.Throws<ArgumentNullException>(() => OcrEventContracts.ForCloud(Catalog, null!));
+        Assert.Throws<ContractException>(() => new OcrEventContracts(Catalog, (string)null!));
     }
 
     private static string FindContracts()

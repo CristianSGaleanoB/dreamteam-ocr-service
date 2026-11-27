@@ -32,7 +32,7 @@ class PaperlessPortTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.clone = self.root/"paperless-ngx"
         source = WORKSPACE/"paperless-ngx"
-        shutil.copytree(source/"scripts/dev", self.clone/"scripts/dev",
+        shutil.copytree(source/"scripts/docker", self.clone/"scripts/docker",
                         ignore=shutil.ignore_patterns("__pycache__"))
         (self.clone/"docker/compose").mkdir(parents=True)
         for path in (source/"docker/compose").iterdir():
@@ -45,11 +45,11 @@ class PaperlessPortTests(unittest.TestCase):
         self.environment.pop("SD6_WEB_PORT", None)
 
     def invoke(self, action, **overrides):
-        return subprocess.run([str(self.clone/"scripts/dev"/(action+".sh"))], cwd="/tmp",
+        return subprocess.run([str(self.clone/"scripts/docker"/(action+".sh"))], cwd="/tmp",
                               env=dict(self.environment, **overrides), capture_output=True, text=True)
 
     def module(self):
-        spec = importlib.util.spec_from_file_location("paperless_port_fixture", self.clone/"scripts/dev/dev.py")
+        spec = importlib.util.spec_from_file_location("paperless_port_fixture", self.clone/"scripts/docker/deployment.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -116,11 +116,27 @@ class PaperlessPortTests(unittest.TestCase):
             with patch.object(module, "config", return_value={"services": {"webserver": {}}}), \
                  patch.object(module, "claim"), patch.object(module, "docker", return_value=b"") as calls, \
                  patch.object(module.socket, "socket") as sockets, \
-                 patch.object(module.sys, "argv", ["dev.py", "up"]):
+                 patch.object(module.sys, "argv", ["deployment.py", "up"]):
                 sockets.return_value.__enter__.return_value.bind.side_effect = OSError(errno.EADDRINUSE, "busy")
                 with self.assertRaisesRegex(RuntimeError, "Port 127.0.0.1:18000 is already in use"):
                     module.main()
                 self.assertFalse(any("up" in call.args for call in calls.call_args_list))
+
+    def test_port_probe_accepts_time_wait_without_accepting_an_active_listener(self):
+        import socket
+        module = self.module()
+        with socket.socket() as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            listener.listen()
+            with socket.create_connection(("127.0.0.1", port)) as client:
+                connection, _ = listener.accept()
+                with connection:
+                    connection.shutdown(socket.SHUT_WR)
+                    self.assertEqual(client.recv(1), b"")
+        with patch.object(module, "web_port", return_value=port):
+            module.check_port_available()
 
     def test_conflict_probe_uses_saved_override(self):
         self.assertEqual(self.invoke("setup", SD6_WEB_PORT="18010").returncode, 0)
@@ -142,7 +158,7 @@ class PaperlessPortTests(unittest.TestCase):
                  patch.object(module, "claim"), patch.object(module, "docker", side_effect=fake_docker), \
                  patch.object(module.urllib.request, "urlopen") as request, \
                  patch.object(module.sys, "stdout", io.StringIO()), \
-                 patch.object(module.sys, "argv", ["dev.py", "status"]):
+                 patch.object(module.sys, "argv", ["deployment.py", "status"]):
                 request.return_value.__enter__.return_value.status = 200
                 module.main()
                 request.assert_called_once_with("http://127.0.0.1:18010/", timeout=10)
@@ -169,13 +185,13 @@ class OnboardingTests(unittest.TestCase):
                     dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
                 else:
                     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
-            for relative in ["scripts/dev", ".env.example", "Dockerfile"]:
+            for relative in ["scripts/docker", "scripts/dev", ".env.example", "Dockerfile"]:
                 copy(relative)
             for path in (source/"docker/compose").iterdir():
                 if path.is_file() and path.suffix in [".yaml", ".yml"]:
                     copy(path.relative_to(source))
             if repo == "ocr-service":
-                for relative in ["docker/keycloak/ocr-realm.json", "docker/manifests"]:
+                for relative in ["docker/keycloak/ocr-realm.json", "docker/manifests", "docker/broker-policy-acl.awk"]:
                     copy(relative)
             else:
                 copy("PaperlessAcl/.env.example")
@@ -196,7 +212,7 @@ class OnboardingTests(unittest.TestCase):
 
     @classmethod
     def invoke(cls, repo, action, *args):
-        return subprocess.run([str(cls.clones[repo]/"scripts/dev"/(action+".sh")), *args],
+        return subprocess.run([str(cls.clones[repo]/"scripts/docker"/(action+".sh")), *args],
                               cwd="/tmp", env=cls.environments[repo], capture_output=True, text=True)
 
     def hashes(self, state):
@@ -206,7 +222,7 @@ class OnboardingTests(unittest.TestCase):
     def load_dev(self, repo):
         variable = "SD6_OCR_DEV_STATE" if repo == "ocr-service" else "SD6_PAPERLESS_DEV_STATE"
         with patch.dict(os.environ, {variable: str(self.states[repo])}):
-            spec = importlib.util.spec_from_file_location("isolated_dev", self.clones[repo]/"scripts/dev/dev.py")
+            spec = importlib.util.spec_from_file_location("isolated_dev", self.clones[repo]/"scripts/docker/deployment.py")
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
         return module
@@ -260,7 +276,7 @@ class OnboardingTests(unittest.TestCase):
                 command = ["/probe/OcrService.Trust.Probe.dll"]
             for key, value in dict(env, **(overrides or {})).items():
                 invocation += ["--env", key+"="+str(value)]
-            return subprocess.run(invocation+[os.environ.get("SD6_OCR_TRUST_IMAGE", "sd6-ocr-dev/ocr-service:local")]+command,
+            return subprocess.run(invocation+[os.environ.get("SD6_OCR_TRUST_IMAGE", "ocr/ocr-service:local")]+command,
                                   capture_output=True, text=True, timeout=30)
 
         result = probe()
@@ -302,7 +318,7 @@ class OnboardingTests(unittest.TestCase):
         else:
             args += ["--entrypoint", "dotnet"]
             command = ["/probe/OcrService.Trust.Probe.dll"]
-        image = os.environ.get("SD6_OCR_TRUST_IMAGE", "sd6-ocr-dev/ocr-service:local")
+        image = os.environ.get("SD6_OCR_TRUST_IMAGE", "ocr/ocr-service:local")
 
         def probe(overrides=None, stage=True):
             env = {key: value for key, value in service["environment"].items() if key.startswith("Trust__")}
@@ -471,11 +487,13 @@ class OnboardingTests(unittest.TestCase):
         import re
         for repo in self.clones:
             text = (WORKSPACE/repo/"README.md").read_text()
-            for name in re.findall(r"\./scripts/dev/([a-z-]+\.sh)", text):
-                path = WORKSPACE/repo/"scripts/dev"/name
-                self.assertTrue(path.is_file(), str(path))
-                self.assertTrue(os.access(path, os.X_OK), str(path))
-                subprocess.run(["sh", "-n", str(path)], check=True, capture_output=True)
+            for name in re.findall(r"\./scripts/docker/([a-z-]+\.sh)", text):
+                paths = [WORKSPACE/owner/"scripts/docker"/name for owner in self.clones]
+                matches = [path for path in paths if path.is_file()]
+                self.assertTrue(matches, name)
+                for path in matches:
+                    self.assertTrue(os.access(path, os.X_OK), str(path))
+                    subprocess.run(["sh", "-n", str(path)], check=True, capture_output=True)
 
     def test_public_examples_contain_no_literal_credentials(self):
         import re
@@ -497,7 +515,7 @@ class OnboardingTests(unittest.TestCase):
         module = self.load_dev("paperless-ngx")
         with patch.object(module, "config", return_value={"services": {"webserver": {}, "acl": {}}}), \
              patch.object(module, "claim"), patch.object(module, "docker", return_value=b"") as calls, \
-             patch.object(module.sys, "argv", ["dev.py", "up"]):
+             patch.object(module.sys, "argv", ["deployment.py", "up"]):
             with self.assertRaises(RuntimeError):
                 module.main()
         self.assertFalse(any("up" in call.args for call in calls.call_args_list))
@@ -550,13 +568,16 @@ class OnboardingTests(unittest.TestCase):
     def test_optional_integration_connects_external_networks_without_replacing_infrastructure(self):
         clone = self.root/"integration siblings/paperless-ngx"
         shutil.copytree(self.clones["paperless-ngx"], clone)
-        trust = clone.parent/"ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs"
+        shutil.copytree(self.clones["ocr-service"]/"scripts/docker", clone.parent/"ocr-service/scripts/docker")
+        # Use the repository recorded by the selected state, independently of
+        # the integration checkout's location.
+        trust = self.clones["ocr-service"]/"src/OcrService.Infrastructure/Trust/EventTrust.cs"
         trust.parent.mkdir(parents=True)
         shutil.copy2(SERVICE/"src/OcrService.Infrastructure/Trust/EventTrust.cs", trust)
         (clone/"specs/ocr-migration-design/contracts").mkdir(parents=True)
         state = self.root/"integration state"
         env = dict(os.environ, SD6_PAPERLESS_DEV_STATE=str(state), PYTHONDONTWRITEBYTECODE="1")
-        run = lambda action, *args: subprocess.run([str(clone/"scripts/dev"/(action+".sh")), *args],
+        run = lambda action, *args: subprocess.run([str(clone/"scripts/docker"/(action+".sh")), *args],
             env=env, cwd="/tmp", capture_output=True, text=True)
         self.assertEqual(run("setup").returncode, 0)
         ocr_state = self.states["ocr-service"]
@@ -575,7 +596,7 @@ class OnboardingTests(unittest.TestCase):
         previous = os.environ.get("SD6_PAPERLESS_DEV_STATE")
         os.environ["SD6_PAPERLESS_DEV_STATE"] = str(state)
         try:
-            spec = importlib.util.spec_from_file_location("paperless_integration_check", clone/"scripts/dev/dev.py")
+            spec = importlib.util.spec_from_file_location("paperless_integration_check", clone/"scripts/docker/deployment.py")
             module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
             model = json.loads(module.docker(*module.compose("config", "--format", "json")))
         finally:
@@ -583,7 +604,7 @@ class OnboardingTests(unittest.TestCase):
             else: os.environ["SD6_PAPERLESS_DEV_STATE"] = previous
         self.assertEqual(set(model["services"]), {"webserver", "db", "broker", "tika", "gotenberg", "acl"})
         self.assertTrue(model["networks"]["ocr-g5"]["external"])
-        self.assertEqual(model["networks"]["ocr-g5"]["name"], "sd6-ocr-dev_g5")
+        self.assertEqual(model["networks"]["ocr-g5"]["name"], "ocr_g5")
         self.assertEqual(model["services"]["acl"]["build"]["context"], str(clone.parent))
         self.assertEqual(model["services"]["webserver"]["environment"]["OCR_SERVICE_MICROSERVICE"], "true")
         self.assertEqual(model["services"]["webserver"]["environment"]["PAPERLESS_OCR_SERVICE_PROFILE"], "general-multiformat")
@@ -668,7 +689,7 @@ class OnboardingTests(unittest.TestCase):
         previous = os.environ.get("SD6_OCR_DEV_STATE")
         os.environ["SD6_OCR_DEV_STATE"] = str(self.states[repo])
         try:
-            spec = importlib.util.spec_from_file_location("ocr_dev_check", self.clones[repo]/"scripts/dev/dev.py")
+            spec = importlib.util.spec_from_file_location("ocr_dev_check", self.clones[repo]/"scripts/docker/deployment.py")
             module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
             model = json.loads(module.docker(*module.compose("--profile", "migration", "config", "--format", "json")))
         finally:

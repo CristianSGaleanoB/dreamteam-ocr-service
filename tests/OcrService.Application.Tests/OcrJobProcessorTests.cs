@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,15 +11,15 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Application.Tests;
 
-public sealed class G5JobProcessorTests
+public sealed class OcrJobProcessorTests
 {
-    private readonly G5Contracts contracts;
+    private readonly OcrEventContracts contracts;
     private readonly JsonObject request;
     private readonly RecordingArtifacts artifacts = new();
     private readonly RecordingProcessor engine = new();
     private readonly Guid eventId = Guid.NewGuid();
 
-    public G5JobProcessorTests()
+    public OcrJobProcessorTests()
     {
         var catalog = Path.Combine(AppContext.BaseDirectory, "catalog");
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors", "g5.v2.json")));
@@ -32,7 +33,7 @@ public sealed class G5JobProcessorTests
         request["payload"]!["input"]!["byte_length"] = artifacts.Input.Length;
     }
 
-    private Task<string> Run(CancellationToken ct = default) => new G5JobProcessor(contracts, artifacts, engine)
+    private Task<string> Run(CancellationToken ct = default) => new OcrJobProcessor(contracts, artifacts, engine)
         .ProcessAsync(request.ToJsonString(), eventId, "svc-processing", "svc-producer", ct);
 
     private void SnapshotChanged()
@@ -43,7 +44,7 @@ public sealed class G5JobProcessorTests
     private void UseGeneralProfile(bool archive = true)
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "catalog", "vectors", "g5.v3.json")));
-        request["schema_id"] = G5Contracts.GeneralSchemaId;
+        request["schema_id"] = OcrEventContracts.GeneralSchemaId;
         request["event_version"] = 4;
         request["snapshot"] = JsonNode.Parse(vector.RootElement.GetProperty("request").GetProperty("snapshot").GetRawText());
         request["snapshot"]!["required_outputs"]!["archive_intent"] = archive;
@@ -128,7 +129,7 @@ public sealed class G5JobProcessorTests
     public async Task ConfiguredExecutionProfileCannotReinterpretFrozenOrGeneralRequests(bool generalRequest)
     {
         if (generalRequest) UseGeneralProfile();
-        using var failed = JsonDocument.Parse(await new G5JobProcessor(contracts, artifacts, engine,
+        using var failed = JsonDocument.Parse(await new OcrJobProcessor(contracts, artifacts, engine,
             new EngineOptions { Profile = generalRequest ? OcrExecutionProfile.I7Synthetic : OcrExecutionProfile.General })
             .ProcessAsync(request.ToJsonString(), eventId, "svc-processing", "svc-producer"));
         Assert.Equal("OCR_UNSUPPORTED_PROFILE", failed.RootElement.GetProperty("payload").GetProperty("safe_code").GetString());
@@ -140,7 +141,7 @@ public sealed class G5JobProcessorTests
     public async Task OversizedGeneralRequestReturnsControlledFailureBeforeStorageOrEngineExecution()
     {
         UseGeneralProfile();
-        using var failed = JsonDocument.Parse(await new G5JobProcessor(contracts, artifacts, engine,
+        using var failed = JsonDocument.Parse(await new OcrJobProcessor(contracts, artifacts, engine,
             new EngineOptions { Profile = OcrExecutionProfile.General, MaximumInputBytes = artifacts.Input.Length - 1 })
             .ProcessAsync(request.ToJsonString(), eventId, "svc-processing", "svc-producer"));
         Assert.Equal("OCR_INVALID_INPUT", failed.RootElement.GetProperty("payload").GetProperty("safe_code").GetString());
@@ -162,7 +163,7 @@ public sealed class G5JobProcessorTests
     public async Task GeneralRetainedDeadlineExpiresWithoutExecutingTheEngine()
     {
         UseGeneralProfile();
-        using var failed = JsonDocument.Parse(await new G5JobProcessor(contracts, artifacts, engine)
+        using var failed = JsonDocument.Parse(await new OcrJobProcessor(contracts, artifacts, engine)
             .ProcessAsync(request.ToJsonString(), eventId, "svc-processing", "svc-producer",
                 executionDeadline: DateTimeOffset.UtcNow.AddSeconds(-1)));
         Assert.Equal("OCR_DEADLINE_EXCEEDED", failed.RootElement.GetProperty("payload").GetProperty("safe_code").GetString());
@@ -324,7 +325,7 @@ public sealed class G5JobProcessorTests
     {
         request["payload"]!["deadline_seconds"] = 1;
         engine.WaitForCancellation = true;
-        var processor = new G5JobProcessor(contracts, artifacts, engine);
+        var processor = new OcrJobProcessor(contracts, artifacts, engine);
         using var outcome = JsonDocument.Parse(await processor.ProcessAsync(request.ToJsonString(), eventId,
             "svc-processing", "svc-producer", executionDeadline: DateTimeOffset.UtcNow.AddHours(1))
             .WaitAsync(TimeSpan.FromSeconds(5)));
@@ -363,7 +364,7 @@ public sealed class G5JobProcessorTests
     [InlineData(true)]
     public async Task Outcome_identity_cannot_be_empty_or_alias_request_event(bool empty)
     {
-        var error = await Assert.ThrowsAsync<ContractException>(() => new G5JobProcessor(contracts, artifacts, engine)
+        var error = await Assert.ThrowsAsync<ContractException>(() => new OcrJobProcessor(contracts, artifacts, engine)
             .ProcessAsync(request.ToJsonString(), empty ? Guid.Empty : Guid.Parse(request["event_id"]!.GetValue<string>()), "read", "write"));
         Assert.Equal("CAUSATION_BINDING", error.Code);
         Assert.Empty(artifacts.Calls);

@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Npgsql;
@@ -18,7 +19,7 @@ public sealed class ProviderExecutionStoreTests : IAsyncLifetime
     private string adminConnection = "";
     private DatabaseOptions runtime = null!;
     private DatabaseOptions migrator = null!;
-    private G5JobEventContracts contracts = null!;
+    private OcrJobEventContracts contracts = null!;
     private JsonObject vector = null!;
     private PostgresJobStore jobs = null!;
     private PostgresProviderExecutionStore store = null!;
@@ -51,7 +52,7 @@ public sealed class ProviderExecutionStoreTests : IAsyncLifetime
         await PostgresMigrations.ApplyProviderExecutionAsync(migrator, Storage);
         builder.Username = role; runtime = Options(builder.ConnectionString, role);
         var catalog = CanonicalCatalog.Verify(FindContracts());
-        contracts = new(G5Contracts.ForCloud(catalog, [new(new(Binding.Policy.ProviderId, 1, Binding.Policy.ManifestDigest), Binding.Policy.EngineManifestDigest)]));
+        contracts = new(OcrEventContracts.ForCloud(catalog, [new(new(Binding.Policy.ProviderId, 1, Binding.Policy.ManifestDigest), Binding.Policy.EngineManifestDigest)]));
         vector = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(catalog, "vectors", "g5.v6.json")))!.AsObject();
         jobs = new(new PostgresDatabase(runtime), contracts);
         store = new(new PostgresDatabase(runtime), contracts, new SyntheticCleanupVerifier());
@@ -84,6 +85,69 @@ public sealed class ProviderExecutionStoreTests : IAsyncLifetime
         Assert.Equal(first.Execution.ReservedBytes, again.Execution.ReservedBytes);
         Assert.Equal(ProviderWriteDisposition.Conflict, (await store.BeginAsync(lease, Binding with { ResourceAlias = "different" }, Limits, 3000)).Disposition);
         Assert.Equal(Binding, (await store.ReadAsync(lease.Job))!.Binding);
+    }
+
+    [Fact]
+    public async Task JobProviderProjectionSurvivesDuplicateAdmissionAndRecoveryWithoutExecutionRecord()
+    {
+        var (lease, request, _) = await Admit();
+        var sql = $"SELECT provider FROM ocr_service.job_providers WHERE request_id='{lease.Job.RequestId}'";
+        Assert.Equal(OcrProviderPolicy.AzureDocumentIntelligence, await Scalar(sql));
+        Assert.Equal(0L, await Scalar("SELECT count(*) FROM ocr_service.provider_executions"));
+        Assert.Equal(AdmissionDisposition.Duplicate, (await jobs.AdmitAsync(request)).Disposition);
+        var saved = (await Begin(lease)).Execution!;
+        await store.SaveAsync(lease, saved.Revision, saved.Progress, [], releaseLease: true);
+        Assert.NotNull(await new PostgresJobStore(new PostgresDatabase(runtime), contracts).TryAcquireAsync(lease.Job, "recovered"));
+        Assert.Equal(OcrProviderPolicy.AzureDocumentIntelligence, await Scalar(sql));
+        Assert.Equal(request, (await jobs.ReadAsync(lease.Job))!.RequestBody);
+    }
+
+    [Fact]
+    public async Task ProjectionUpgradePreservesHistoricalRecordsAndLeavesAmbiguousProvidersNull()
+    {
+        var (_, request, _) = await Admit();
+        await using var connection = new NpgsqlConnection(adminConnection);
+        await connection.OpenAsync();
+        await using (var oldSchema = new NpgsqlCommand("DROP VIEW ocr_service.job_providers; DELETE FROM ocr_service.schema_migrations WHERE version=4", connection))
+            await oldSchema.ExecuteNonQueryAsync();
+        var local = JsonNode.Parse(File.ReadAllText(Path.Combine(FindContracts(), "catalog/vectors/g5.v5.json")))!["request"]!.ToJsonString();
+        var bodies = new[] { local, "{}", "not-json", "{\"schema_id\":\"urn:sd6:ocr:g5:v5\"}", "{\"event_type\":\"DocumentReceived\",\"schema_id\":\"future\"}" };
+        var ids = new List<Guid>();
+        foreach (var body in bodies)
+        {
+            var id = Guid.NewGuid(); ids.Add(id);
+            await using var insert = new NpgsqlCommand("INSERT INTO ocr_service.jobs(request_id,generation,request_body,fingerprint) VALUES (@id,1,@body,@fingerprint)", connection);
+            insert.Parameters.AddWithValue("id", id); insert.Parameters.AddWithValue("body", body);
+            insert.Parameters.AddWithValue("fingerprint", new string('a', 64));
+            await insert.ExecuteNonQueryAsync();
+        }
+        await PostgresMigrations.ApplyProviderExecutionAsync(migrator, Storage);
+        await PostgresMigrations.ApplyProviderExecutionAsync(migrator, Storage);
+        Assert.Equal(4L, await Scalar("SELECT count(*) FROM ocr_service.schema_migrations WHERE version BETWEEN 1 AND 4"));
+        Assert.Equal(OcrProviderPolicy.Local, await Scalar($"SELECT provider FROM ocr_service.job_providers WHERE request_id='{ids[0]}'"));
+        foreach (var id in ids.Skip(1))
+            Assert.Equal(DBNull.Value, await Scalar($"SELECT provider FROM ocr_service.job_providers WHERE request_id='{id}'"));
+        Assert.Equal((long)bodies.Length - 1, await Scalar("SELECT count(*) FROM ocr_service.job_providers WHERE provider IS NULL"));
+        Assert.Equal(AdmissionDisposition.Duplicate, (await jobs.AdmitAsync(request)).Disposition);
+        await using var mutate = new NpgsqlCommand($"UPDATE ocr_service.jobs SET request_body='{{}}' WHERE request_id='{ids[0]}'", connection);
+        Assert.Equal(PostgresErrorCodes.CheckViolation, (await Assert.ThrowsAsync<PostgresException>(() => mutate.ExecuteNonQueryAsync())).SqlState);
+    }
+
+    [Fact]
+    public async Task ProjectionGrantsAreReadOnlyAndAppliedDigestCannotChangeSilently()
+    {
+        await using var connection = new NpgsqlConnection(runtime.ConnectionString); await connection.OpenAsync();
+        await using var grants = new NpgsqlCommand("""
+            SELECT has_table_privilege(current_user,'ocr_service.job_providers','SELECT')
+                AND NOT has_table_privilege(current_user,'ocr_service.job_providers','INSERT')
+                AND NOT has_table_privilege(current_user,'ocr_service.job_providers','UPDATE')
+                AND NOT has_table_privilege(current_user,'ocr_service.job_providers','DELETE')
+            """, connection);
+        Assert.Equal(true, await grants.ExecuteScalarAsync());
+        await using var admin = new NpgsqlConnection(adminConnection); await admin.OpenAsync();
+        await using var tamper = new NpgsqlCommand("UPDATE ocr_service.schema_migrations SET digest='changed' WHERE version=4", admin);
+        await tamper.ExecuteNonQueryAsync();
+        await Assert.ThrowsAsync<InvalidDataException>(() => PostgresMigrations.ApplyProviderExecutionAsync(migrator, Storage));
     }
 
     [Fact]

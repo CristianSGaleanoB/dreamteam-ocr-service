@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -16,17 +17,34 @@ using Microsoft.Extensions.Hosting;
 
 namespace OcrService.Infrastructure.Providers;
 
+/// <summary>Registers optional cloud processing alongside Local using validated measured policy and finite budgets.</summary>
 public static class ProviderServices
 {
+    /// <summary>Reports the administrative deployment default; it does not decide each accepted request's provider.</summary>
+    /// <param name="configuration">Host configuration read without changing deployment settings.</param>
+    /// <returns>True when Azure is the administrative deployment default.</returns>
     public static bool IsCloud(IConfiguration configuration) => configuration["Ocr:Provider"] == OcrProviderPolicy.AzureDocumentIntelligence;
 
+    /// <summary>Reports whether optional cloud capability is enabled in configuration.</summary>
+    /// <param name="configuration">Host configuration read without changing deployment settings.</param>
+    /// <returns>True when optional cloud capability is enabled.</returns>
+    public static bool CloudAvailable(IConfiguration configuration) => configuration.GetValue<bool>("Ocr:CloudEnabled");
+
+    /// <summary>Validates provider allowlisting and composes cloud preparation, checkpoints, client, pacing and startup checks only when enabled.</summary>
+    /// <param name="services">Existing dependency-injection collection to extend within the selected capability.</param>
+    /// <param name="configuration">Host configuration read without changing deployment settings.</param>
+    /// <returns>The same service collection with the enabled capability registrations.</returns>
     public static IServiceCollection AddCloudProvider(this IServiceCollection services, IConfiguration configuration)
     {
-        var selected = configuration.GetSection("Ocr").Get<OcrProviderOptions>() ?? new();
+        var selected = OcrProviderConfiguration.Bind(configuration);
         _ = new OcrProviderResolver(selected, []);
         if (!selected.AllowedProviders.Contains(selected.Provider, StringComparer.Ordinal))
             throw new InvalidOperationException("Selected OCR provider is not allowlisted.");
-        if (!IsCloud(configuration)) return services;
+        if (!CloudAvailable(configuration))
+        {
+            if (IsCloud(configuration)) throw new InvalidOperationException("Selected Azure provider is unavailable.");
+            return services;
+        }
         if (!selected.CloudEnabled || !selected.AllowedProviders.Contains(OcrProviderPolicy.AzureDocumentIntelligence, StringComparer.Ordinal))
             throw new InvalidOperationException("Azure OCR requires explicit cloud enablement and allowlisting.");
         services.AddOptions<DocumentProcessingOptions>().Bind(configuration.GetSection(DocumentProcessingOptions.SectionName))
@@ -48,16 +66,19 @@ public static class ProviderServices
         services.AddSingleton(p => CloudManifest.Load(selected, p.GetRequiredService<IOptions<AzureDocumentIntelligenceOptions>>().Value,
             p.GetRequiredService<IOptions<DocumentProcessingOptions>>().Value, p.GetRequiredService<IOptions<CloudExecutionOptions>>().Value));
         services.AddSingleton(p => p.GetRequiredService<CloudManifest>().Binding);
-        services.AddSingleton(p => new OcrProviderResolver(selected, [p.GetRequiredService<ProviderExecutionBinding>().Policy]));
-        services.AddSingleton(p => CanonicalCatalog.LoadEventContracts(p.GetRequiredService<IOptions<DocumentProcessingOptions>>().Value.ContractsRoot));
-        services.AddSingleton(p => G5Contracts.ForCloud(CanonicalCatalog.Verify(p.GetRequiredService<IOptions<DocumentProcessingOptions>>().Value.ContractsRoot),
-            [new(new(OcrProviderPolicy.AzureDocumentIntelligence, 1, selected.PolicyManifestSha256), selected.PolicyManifestSha256)]));
+        services.AddSingleton(p =>
+        {
+            var engine = p.GetRequiredService<IOptions<EngineOptions>>().Value;
+            return new OcrEventContracts(CanonicalCatalog.Verify(engine.ContractsRoot), engine.ManifestSha256,
+                engine.MultiformatEnabled ? engine.MultiformatManifestSha256 : null,
+                [new(new(OcrProviderPolicy.AzureDocumentIntelligence, 1, selected.PolicyManifestSha256), selected.PolicyManifestSha256)]);
+        });
         services.AddSingleton<IProviderExecutionStore>(p => new PostgresProviderExecutionStore(p.GetRequiredService<PostgresDatabase>(),
-            p.GetRequiredService<OcrService.Application.Jobs.G5JobEventContracts>(),
+            p.GetRequiredService<OcrService.Application.Jobs.OcrJobEventContracts>(),
             p.GetRequiredService<IProviderCheckpointCleanupVerifier>()));
         services.AddSingleton<IProviderCheckpointCleanupVerifier>(p => new CloudCheckpointCleanupVerifier(
             p.GetRequiredService<IOptions<ArtifactStorageOptions>>().Value,
-            p.GetRequiredService<G5Contracts>(), p.GetRequiredService<IOptions<DocumentProcessingOptions>>().Value));
+            p.GetRequiredService<OcrEventContracts>(), p.GetRequiredService<IOptions<DocumentProcessingOptions>>().Value));
         services.AddSingleton(p => new CloudDocumentTools(p.GetRequiredService<IOptions<DocumentProcessingOptions>>().Value));
         services.AddSingleton(p => new CloudDocumentPreparation(p.GetRequiredService<IOptions<DocumentProcessingOptions>>().Value));
         foreach (var auxiliary in new[] { "tika", "gotenberg" })
@@ -74,7 +95,8 @@ public static class ProviderServices
         services.AddSingleton<AzureProviderState>();
         services.AddSingleton<ICloudRequestGate>(p => new CloudRequestGate(p.GetRequiredService<PostgresDatabase>(),
             p.GetRequiredService<IOptions<AzureDocumentIntelligenceOptions>>().Value, p.GetRequiredService<IOptions<CloudExecutionOptions>>().Value));
-        services.AddHealthChecks().AddCheck<AzureProviderState>("azure-provider", tags: [ReadinessChecks.Tag]);
+        if (IsCloud(configuration))
+            services.AddHealthChecks().AddCheck<AzureProviderState>("azure-provider", tags: [ReadinessChecks.Tag]);
         services.AddSingleton(p => AzureDocumentClient.CreateAsync(p.GetRequiredService<IOptions<AzureDocumentIntelligenceOptions>>().Value).GetAwaiter().GetResult());
         services.AddSingleton(p => new CloudDocumentExecution(p.GetRequiredService<IProviderExecutionStore>(), p.GetRequiredService<AzureDocumentClient>(),
             new AzureResultMapper(p.GetRequiredService<IOptions<CloudExecutionOptions>>().Value.MaximumJsonBytes,
@@ -94,14 +116,21 @@ public static class ProviderServices
         return services;
     }
 
+    /// <summary>Eagerly resolves the measured manifest and configured client before the host starts processing.</summary>
+    /// <param name="manifest">Verified measured cloud implementation manifest.</param>
+    /// <param name="client">Bounded Azure recognition adapter; durable execution owns scheduling and retries.</param>
     private sealed class CloudConfigurationCheck(CloudManifest manifest, AzureDocumentClient client) : IHostedService
     {
+        /// <summary>Forces manifest/client initialization without issuing a recognition request.</summary>
+        /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
         public Task StartAsync(CancellationToken cancellationToken)
         {
             _ = manifest.Binding;
             _ = client.Client;
             return Task.CompletedTask;
         }
+        /// <summary>Completes shutdown without additional provider calls or state changes.</summary>
+        /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

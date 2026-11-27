@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -10,13 +11,13 @@ using PaperlessAcl.Contracts;
 
 namespace OcrService.Engine.Integration.Tests;
 
-public sealed class G5TestEnvironment : IDisposable
+public sealed class OcrTestEnvironment : IDisposable
 {
     public string Root { get; } = Directory.CreateTempSubdirectory("svc2-g5-").FullName;
     public string Scratch => Path.Combine(Root, "scratch");
     public string ContractsRoot => Path.Combine(AppContext.BaseDirectory, "contracts");
 
-    public G5TestEnvironment()
+    public OcrTestEnvironment()
     {
         using var process = Process.Start(new ProcessStartInfo("/opt/ocr/bin/python")
         {
@@ -50,7 +51,7 @@ public sealed class G5TestEnvironment : IDisposable
 
     public void VerifySnapshot(EngineOptions options)
     {
-        var validator = new G5Contracts(CanonicalCatalog.Verify(ContractsRoot), options.ManifestSha256);
+        var validator = new OcrEventContracts(CanonicalCatalog.Verify(ContractsRoot), options.ManifestSha256);
         var snapshot = JsonSerializer.Serialize(new
         {
             digest_algorithm = "sha256-jcs/1",

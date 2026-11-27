@@ -8,12 +8,15 @@ namespace OcrService.Infrastructure.Persistence;
 /// <summary>Explicit one-shot migration entry; runtime workers never create or migrate schema.</summary>
 public static class PostgresMigrations
 {
-    /// <summary>Opt-in additive provider migration. Local-only migration behavior is unchanged.</summary>
+    /// <summary>Opt-in checkpoint/rate migrations precede the common job provider projection.</summary>
+    /// <param name="options">PostgreSQL connection, transaction, pool and lease settings.</param>
+    /// <param name="storage">Finite durable checkpoint capacity and retention configuration.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
     public static async Task ApplyProviderExecutionAsync(DatabaseOptions options, CheckpointStorageOptions storage,
         CancellationToken cancellationToken = default)
     {
         if (!storage.IsValid()) throw new ArgumentException("Finite checkpoint storage capacity is required.", nameof(storage));
-        await ApplyAsync(options, cancellationToken);
+        await ApplyBaseAsync(options, cancellationToken);
         var database = new PostgresDatabase(options);
         await database.WriteAsync(async (connection, transaction, ct) =>
         {
@@ -61,8 +64,13 @@ public static class PostgresMigrations
             return true;
         }, cancellationToken);
         await ApplyProviderRateAsync(database, options.RuntimeRole, cancellationToken);
+        await ApplyJobProvidersAsync(database, options.RuntimeRole, cancellationToken);
     }
 
+    /// <summary>Applies or digest-verifies the optional resource-pacing migration under a transaction advisory lock.</summary>
+    /// <param name="database">Service-owned PostgreSQL connection and transaction boundary.</param>
+    /// <param name="runtimeRole">Validated restricted database role receiving the migration's scoped grants.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
     private static Task ApplyProviderRateAsync(PostgresDatabase database, string runtimeRole, CancellationToken cancellationToken) =>
         database.WriteAsync(async (connection, transaction, ct) =>
         {
@@ -90,7 +98,51 @@ public static class PostgresMigrations
             return true;
         }, cancellationToken);
 
-    public static Task ApplyAsync(DatabaseOptions options, CancellationToken cancellationToken = default)
+    /// <summary>Applies or verifies the base schema and requested-provider projection through the explicit migrator entry.</summary>
+    /// <param name="options">PostgreSQL connection, transaction, pool and lease settings.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    public static async Task ApplyAsync(DatabaseOptions options, CancellationToken cancellationToken = default)
+    {
+        await ApplyBaseAsync(options, cancellationToken);
+        await ApplyJobProvidersAsync(new PostgresDatabase(options), options.RuntimeRole, cancellationToken);
+    }
+
+    /// <summary>Applies or digest-verifies the read-only provider identity projection derived from immutable requests.</summary>
+    /// <param name="database">Service-owned PostgreSQL connection and transaction boundary.</param>
+    /// <param name="runtimeRole">Validated restricted database role receiving the migration's scoped grants.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    private static Task ApplyJobProvidersAsync(PostgresDatabase database, string runtimeRole, CancellationToken cancellationToken) =>
+        database.WriteAsync(async (connection, transaction, ct) =>
+        {
+            await using (var ownership = PostgresDatabase.Command(connection, transaction,
+                "SELECT pg_advisory_xact_lock(1966656836)")) await ownership.ExecuteNonQueryAsync(ct);
+            await using var stream = typeof(PostgresMigrations).Assembly.GetManifestResourceStream(
+                "OcrService.Infrastructure.Persistence.Migrations.004_job_providers.sql")
+                ?? throw new InvalidDataException("Job provider migration is missing.");
+            using var reader = new StreamReader(stream);
+            var sql = await reader.ReadToEndAsync(ct);
+            var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sql)));
+            await using var version = PostgresDatabase.Command(connection, transaction,
+                "SELECT digest FROM ocr_service.schema_migrations WHERE version=4");
+            var existing = await version.ExecuteScalarAsync(ct);
+            if (existing is null)
+            {
+                await using (var migration = PostgresDatabase.Command(connection, transaction, sql)) await migration.ExecuteNonQueryAsync(ct);
+                await using var record = PostgresDatabase.Command(connection, transaction,
+                    "INSERT INTO ocr_service.schema_migrations(version,digest) VALUES (4,@digest)", ("digest", digest));
+                await record.ExecuteNonQueryAsync(ct);
+            }
+            else if ((string)existing != digest) throw new InvalidDataException("Job provider migration integrity mismatch.");
+            await using var grants = PostgresDatabase.Command(connection, transaction,
+                $"GRANT SELECT ON ocr_service.job_providers TO \"{runtimeRole}\";");
+            await grants.ExecuteNonQueryAsync(ct);
+            return true;
+        }, cancellationToken);
+
+    /// <summary>Requires a separate restricted runtime role and serializes checksum-verified base schema/grant installation.</summary>
+    /// <param name="options">PostgreSQL connection, transaction, pool and lease settings.</param>
+    /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    private static Task ApplyBaseAsync(DatabaseOptions options, CancellationToken cancellationToken)
     {
         if (!Regex.IsMatch(options.RuntimeRole, "^[a-z][a-z0-9_]{0,62}$", RegexOptions.CultureInvariant))
             throw new ArgumentException("A lowercase PostgreSQL runtime role is required.");
