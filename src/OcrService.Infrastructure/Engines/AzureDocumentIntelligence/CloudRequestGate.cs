@@ -88,8 +88,8 @@ public sealed class CloudRequestGate(PostgresDatabase database, AzureDocumentInt
             UPDATE ocr_service.provider_rate SET
                 next_submit_at=GREATEST(next_submit_at,clock_timestamp()+make_interval(secs => @delay)),
                 next_read_at=GREATEST(next_read_at,clock_timestamp()+make_interval(secs => @delay)),
-                authentication_blocked=authentication_blocked OR @blocked WHERE resource_key=@key
-            """, ("key", key), ("delay", delay), ("blocked", result.Failure is AzureFailureKind.Authentication or AzureFailureKind.Authorization));
+                authentication_blocked=authentication_blocked OR @blocked WHERE resource_key=@key AND credential_revision<=@credential
+            """, ("key", key), ("delay", delay), ("credential", options.CredentialRevision), ("blocked", result.Failure is AzureFailureKind.Authentication or AzureFailureKind.Authorization));
         await update.ExecuteNonQueryAsync(token); return true;
     }, ct);
 

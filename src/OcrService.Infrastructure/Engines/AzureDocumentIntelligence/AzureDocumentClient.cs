@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Net;
+using System.Net.Sockets;
 using Azure;
 using Azure.AI.DocumentIntelligence;
 using Azure.Core.Pipeline;
@@ -52,10 +54,17 @@ public sealed partial class AzureDocumentClient : IDisposable
             MaximumExecutionSeconds = options.MaximumExecutionSeconds
         };
         if (!saved.IsValid()) throw new ArgumentException("Invalid Azure OCR configuration.", nameof(options));
-        var endpoint = new Uri(saved.Endpoint, UriKind.Absolute);
         var key = await ReadKeyAsync(saved.ApiKeyFile, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        var http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false }, true)
+        return CreateWithKey(saved, key, handler, requirePublicEndpoint: false);
+    }
+
+    public static AzureDocumentClient CreateWithKey(AzureDocumentIntelligenceOptions saved, string key, HttpMessageHandler? handler = null, bool requirePublicEndpoint = true)
+    {
+        if (!saved.IsValid() || key.Length is < 1 or > 4096 || key.All(c => c == '*') || key.Any(c => c < 33 || c > 126))
+            throw new ArgumentException("Invalid Azure OCR configuration.");
+        var endpoint = new Uri(saved.Endpoint, UriKind.Absolute);
+        var http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectCallback = requirePublicEndpoint ? ConnectPublicAsync : null }, true)
         {
             Timeout = Timeout.InfiniteTimeSpan
         };
@@ -80,7 +89,7 @@ public sealed partial class AzureDocumentClient : IDisposable
     /// <param name="path">Private file path read or measured by this operation.</param>
     /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     /// <returns>A task yielding the validated credential used only by the SDK client; callers must never log or expose it.</returns>
-    private static async Task<string> ReadKeyAsync(string path, CancellationToken ct)
+    internal static async Task<string> ReadKeyAsync(string path, CancellationToken ct)
     {
         var buffer = new byte[4097];
         try
@@ -115,4 +124,32 @@ public sealed partial class AzureDocumentClient : IDisposable
 
     /// <summary>Disposes the owned HTTP transport.</summary>
     public void Dispose() => http.Dispose();
+
+    private static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+    {
+        var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
+        if (addresses.Length == 0 || addresses.Any(address => !IsPublic(address))) throw new HttpRequestException("Azure endpoint is not public.");
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(addresses, context.DnsEndPoint.Port, ct);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch { socket.Dispose(); throw; }
+    }
+
+    private static bool IsPublic(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        var bytes = address.GetAddressBytes();
+        if (bytes.Length == 16) return (bytes[0] & 0xe0) == 0x20 &&
+            !(bytes[0] == 0x20 && bytes[1] == 0x01 && (bytes[2] <= 1 || bytes[2] == 0x0d && bytes[3] == 0xb8)) &&
+            !(bytes[0] == 0x20 && bytes[1] == 0x02) &&
+            !(bytes[0] == 0x3f && (bytes[1] & 0xf0) == 0xf0);
+        return bytes[0] is not (0 or 10 or 127) && bytes[0] < 224 &&
+            !(bytes[0] == 100 && bytes[1] is >= 64 and <= 127) &&
+            !(bytes[0] == 169 && bytes[1] == 254) && !(bytes[0] == 172 && bytes[1] is >= 16 and <= 31) &&
+            !(bytes[0] == 192 && (bytes[1] == 168 || bytes[1] == 0 || bytes[1] == 88 && bytes[2] == 99)) &&
+            !(bytes[0] == 198 && (bytes[1] is 18 or 19 || bytes[1] == 51 && bytes[2] == 100)) && !(bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
+    }
 }

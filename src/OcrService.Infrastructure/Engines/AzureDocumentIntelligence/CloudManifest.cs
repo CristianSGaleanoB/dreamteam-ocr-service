@@ -24,9 +24,14 @@ public sealed record CloudManifest(ProviderExecutionBinding Binding)
     {
         if (!Path.IsPathFullyQualified(policy.PolicyManifestPath) || new FileInfo(policy.PolicyManifestPath) is not { Exists: true, LinkTarget: null, Length: > 0 and <= 1_048_576 })
             throw new InvalidDataException("Cloud manifest is unavailable.");
-        var bytes = File.ReadAllBytes(policy.PolicyManifestPath);
+        return LoadBytes(File.ReadAllBytes(policy.PolicyManifestPath), policy.PolicyManifestSha256, azure, documents, execution);
+    }
+
+    public static CloudManifest LoadBytes(byte[] bytes, string expectedDigest, AzureDocumentIntelligenceOptions azure,
+        DocumentProcessingOptions documents, CloudExecutionOptions execution)
+    {
         var digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        if (digest != policy.PolicyManifestSha256) throw new InvalidDataException("Cloud manifest integrity mismatch.");
+        if (digest != expectedDigest) throw new InvalidDataException("Cloud manifest integrity mismatch.");
         using var parsed = JsonDocument.Parse(bytes);
         var root = parsed.RootElement;
         if (root.GetProperty("revision").GetInt32() != 1 || root.GetProperty("provider").GetString() != OcrProviderPolicy.AzureDocumentIntelligence ||
@@ -35,6 +40,8 @@ public sealed record CloudManifest(ProviderExecutionBinding Binding)
             root.GetProperty("configuration_digest").GetString() != ConfigurationDigest(azure, documents, execution) ||
             root.GetProperty("catalog_digest").GetString() != CanonicalCatalog.PinnedManifestSha256)
             throw new InvalidDataException("Cloud manifest configuration mismatch.");
+        if (root.TryGetProperty("credential_revision", out var credentialRevision) && credentialRevision.GetInt32() != execution.CredentialRevision)
+            throw new InvalidDataException("Cloud credential revision mismatch.");
         foreach (var assembly in new[] { typeof(CloudManifest).Assembly, typeof(OcrResult).Assembly, typeof(OcrEventContracts).Assembly,
             typeof(Azure.AI.DocumentIntelligence.DocumentIntelligenceClient).Assembly })
             if (root.GetProperty("assemblies").GetProperty(assembly.GetName().Name!).GetString() != Hash(assembly.Location))
@@ -69,7 +76,7 @@ public sealed record CloudManifest(ProviderExecutionBinding Binding)
             configuration_digest = ConfigurationDigest(azure, documents, execution), catalog_digest = CanonicalCatalog.PinnedManifestSha256,
             assemblies = new[] { typeof(CloudManifest).Assembly, typeof(OcrResult).Assembly, typeof(OcrEventContracts).Assembly,
                 typeof(Azure.AI.DocumentIntelligence.DocumentIntelligenceClient).Assembly }.ToDictionary(a => a.GetName().Name!, a => Hash(a.Location)),
-            files = Tools(documents).ToDictionary(p => p, Hash)
+            files = Tools(documents).Distinct(StringComparer.Ordinal).ToDictionary(p => p, Hash)
         }, new JsonSerializerOptions { WriteIndented = true });
 
     /// <summary>Enumerates utility executables, scripts, locks and optional PDF/A dependencies included in measurement.</summary>

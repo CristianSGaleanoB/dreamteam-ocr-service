@@ -41,8 +41,16 @@ public sealed class OcrProviderResolver
     /// <param name="policyManifestDigest">Manifest digest recorded in the request snapshot.</param>
     /// <returns>The unchanged immutable policy identity paired with current executability.</returns>
     /// <exception cref="InvalidOperationException">The policy binding is unknown or its provider is not currently executable.</exception>
+    public Func<string, bool, OcrProviderResolution?>? TrustedRuntimePolicy { private get; set; }
+
     public OcrProviderResolution ResolveNewRequest(string policyManifestDigest)
     {
+        var runtime = TrustedRuntimePolicy?.Invoke(policyManifestDigest, true);
+        if (runtime is not null)
+        {
+            if (!runtime.IsExecutable) throw new InvalidOperationException("Selected OCR provider is disabled.");
+            return runtime;
+        }
         if (policyManifestDigest is null || !policies.TryGetValue(policyManifestDigest, out var policy))
             throw new InvalidOperationException("Unknown or conflicting OCR policy binding.");
         var result = ResolveAvailability(policy);
@@ -58,6 +66,12 @@ public sealed class OcrProviderResolver
     public OcrProviderResolution ResolveAcceptedRequest(OcrProviderPolicy acceptedBinding)
     {
         ArgumentNullException.ThrowIfNull(acceptedBinding);
+        var runtime = TrustedRuntimePolicy?.Invoke(acceptedBinding.ManifestDigest, false);
+        if (runtime is not null)
+        {
+            if (runtime.Policy != acceptedBinding) throw new InvalidOperationException("Conflicting accepted OCR binding.");
+            return runtime;
+        }
         if (!policies.TryGetValue(acceptedBinding.ManifestDigest, out var registered) || registered != acceptedBinding)
             throw new InvalidOperationException("Unknown or conflicting accepted OCR policy binding.");
         return ResolveAvailability(registered);

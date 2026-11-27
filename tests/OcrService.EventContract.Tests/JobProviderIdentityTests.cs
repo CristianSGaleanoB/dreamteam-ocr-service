@@ -49,7 +49,7 @@ public sealed class JobProviderIdentityTests
     public void ProviderProjectionMigrationIsEmbeddedInDeploymentAssembly()
     {
         var resources = typeof(PostgresMigrations).Assembly.GetManifestResourceNames();
-        Assert.Equal(new[] { "001_jobs_outbox.sql", "002_provider_execution.sql", "003_provider_rate.sql", "004_job_providers.sql" },
+        Assert.Equal(new[] { "001_jobs_outbox.sql", "002_provider_execution.sql", "003_provider_rate.sql", "004_job_providers.sql", "005_azure_configuration.sql" },
             resources.Where(n => n.EndsWith(".sql", StringComparison.Ordinal)).Order(StringComparer.Ordinal)
                 .Select(n => n[(n.LastIndexOf("Migrations.", StringComparison.Ordinal) + "Migrations.".Length)..]));
     }

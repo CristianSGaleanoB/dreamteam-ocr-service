@@ -72,12 +72,16 @@ public static class MessagingServices
                 List<OcrProviderPolicy> policies = [new(OcrProviderPolicy.Local, 1, engine.ManifestSha256, engine.ManifestSha256)];
                 if (engine.MultiformatEnabled && engine.MultiformatManifestSha256 != engine.ManifestSha256)
                     policies.Add(new(OcrProviderPolicy.Local, 1, engine.MultiformatManifestSha256, engine.MultiformatManifestSha256));
-                if (cloud) policies.Add(provider.GetRequiredService<ProviderExecutionBinding>().Policy);
-                return new OcrProviderResolver(options, policies);
+                if (cloud && !ProviderServices.RuntimeEnabled(configuration)) policies.Add(provider.GetRequiredService<ProviderExecutionBinding>().Policy);
+                return new OcrProviderResolver(options, policies)
+                {
+                    TrustedRuntimePolicy = ProviderServices.RuntimeEnabled(configuration)
+                        ? provider.GetRequiredService<RuntimeAzureConfiguration>().Resolve : null
+                };
             });
             services.AddSingleton<OcrJobEventContracts>();
             services.AddSingleton<IJobStore>(provider => new PostgresJobStore(provider.GetRequiredService<PostgresDatabase>(),
-                provider.GetRequiredService<OcrJobEventContracts>()));
+                provider.GetRequiredService<OcrJobEventContracts>()) { RuntimeCloudAdministration = ProviderServices.RuntimeEnabled(configuration) });
             services.AddSingleton(provider => new OcrJobProcessor(provider.GetRequiredService<OcrEventContracts>(),
                 provider.GetRequiredService<OcrService.Application.Artifacts.IArtifactStore>(),
                 provider.GetRequiredService<OcrService.Application.Engines.IOcrProcessor>(),
