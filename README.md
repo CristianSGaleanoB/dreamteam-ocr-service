@@ -45,13 +45,13 @@ as a ninth long-running service. OCR has **no standalone document-upload UI or h
 application port**; use [Integrated deployment](#integrated-deployment) for uploads
 through Paperless. An idle healthy worker has not processed a document.
 
-| Command | Purpose |
-|---|---|
-| `setup.sh` | Generate private OCR/IAM/migrator configuration, credentials, CA/certificates, signing/trust inputs and database bootstrap files outside the checkout. Repeated setup validates/preserves existing state. |
-| `config.sh` | Validate generated inputs and the Compose model without displaying resolved secrets. |
-| `build.sh` | Build the unified OCR and explicit migrator images, export measured multiformat manifests/pins and pull missing infrastructure images; start no services. |
-| `up.sh` | Start persistent infrastructure, run the explicit migrator, then start conversion dependencies and recreate OCR/converter applications from prepared images. |
-| `status.sh` | Check expected containers, selected image/provider and runtime readiness; document execution/materialization require separate evidence. |
+| Command     | Purpose                                                                                                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setup.sh`  | Generate private OCR/IAM/migrator configuration, credentials, CA/certificates, signing/trust inputs and database bootstrap files outside the checkout. Repeated setup validates/preserves existing state. |
+| `config.sh` | Validate generated inputs and the Compose model without displaying resolved secrets.                                                                                                                      |
+| `build.sh`  | Build the unified OCR and explicit migrator images, export measured multiformat manifests/pins and pull missing infrastructure images; start no services.                                                 |
+| `up.sh`     | Start persistent infrastructure, run the explicit migrator, then start conversion dependencies and recreate OCR/converter applications from prepared images.                                              |
+| `status.sh` | Check expected containers, selected image/provider and runtime readiness; document execution/materialization require separate evidence.                                                                   |
 
 ## Prerequisites
 
@@ -348,7 +348,6 @@ Selecting Local retains configured Cloud recovery and never discards admitted jo
 
 ### Refreshing an existing Cloud policy
 
-
 A rebuild can change assembly/preparation measurements or the immutable image identity.
 The accepted `cloud-image.env` binds an execution image, even if a familiar tag now points
 elsewhere. Docker-only reconstruction preserves private policy files but can remove that
@@ -393,7 +392,6 @@ never consumes/acknowledges requests or resets consumer groups. Missing stream/g
 state is accepted only for a provably new empty environment. Resolve a refusal through
 reviewed recovery, retaining trusted execution images and policies. Accepted new bundles
 preserve old policies; refresh keeps submissions paused.
-
 
 ## Daily operations and logs
 
@@ -546,16 +544,16 @@ network plan, adding the Cloud overlay only when enabled. Bare `compose.yaml` is
 this complete worker deployment. Retained launchers/prototypes serve different historical
 compositions; do not mix them with fresh onboarding.
 
-| Default container | Responsibility |
-|---|---|
-| `ocr-ocr-service-1` | .NET worker/API, Local/optional Cloud processing, durable jobs/outbox/recovery |
-| `ocr-ocr-converters-1` | TLS conversion gateway and shared-image preparation dependencies |
-| `ocr-ocr-db-1` | OCR-owned PostgreSQL jobs, outcomes, provider checkpoints and recovery |
-| `ocr-postgres-1` | Separate PostgreSQL database for Keycloak identities/configuration |
-| `ocr-keycloak-1` | IAM realm, client identities and tokens; loopback TLS port 19443 by default |
-| `ocr-g5-broker-1` | TLS/authenticated Valkey Streams for versioned G5 requests/results; persistent AOF |
-| `ocr-tika-1` | Multiformat text/document extraction behind the gateway |
-| `ocr-gotenberg-1` | Document-to-PDF conversion behind the gateway |
+| Default container      | Responsibility                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| `ocr-ocr-service-1`    | .NET worker/API, Local/optional Cloud processing, durable jobs/outbox/recovery     |
+| `ocr-ocr-converters-1` | TLS conversion gateway and shared-image preparation dependencies                   |
+| `ocr-ocr-db-1`         | OCR-owned PostgreSQL jobs, outcomes, provider checkpoints and recovery             |
+| `ocr-postgres-1`       | Separate PostgreSQL database for Keycloak identities/configuration                 |
+| `ocr-keycloak-1`       | IAM realm, client identities and tokens; loopback TLS port 19443 by default        |
+| `ocr-g5-broker-1`      | TLS/authenticated Valkey Streams for versioned G5 requests/results; persistent AOF |
+| `ocr-tika-1`           | Multiformat text/document extraction behind the gateway                            |
+| `ocr-gotenberg-1`      | Document-to-PDF conversion behind the gateway                                      |
 
 These eight services let OCR run without Paperless's database, broker or converters.
 `ocr-migrate` is an explicit temporary schema-migration task. Integration adds Paperless's
@@ -567,13 +565,13 @@ See [Docker operations](docker/README.md) for full composition/network ownership
 
 ## Persistence and safe lifecycle
 
-| Operation | Effect on persisted data |
-|---|---|
-| Stop | Stops services; keeps containers, networks, volumes and private state. |
-| Start | Uses prepared images and the same saved resources; migrator validates/applies schema. |
-| Restart | Stop then documented startup; persistent data survives. |
-| Build | Creates images/manifests without starting services or deleting data. |
-| Container recreation | Replaces selected containers, reusing named volumes/private bind mounts. |
+| Operation                       | Effect on persisted data                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| Stop                            | Stops services; keeps containers, networks, volumes and private state.                    |
+| Start                           | Uses prepared images and the same saved resources; migrator validates/applies schema.     |
+| Restart                         | Stop then documented startup; persistent data survives.                                   |
+| Build                           | Creates images/manifests without starting services or deleting data.                      |
+| Container recreation            | Replaces selected containers, reusing named volumes/private bind mounts.                  |
 | Permanent volume/state deletion | Destroys databases, streams, artifacts or recovery/trust inputs; exceptional maintenance. |
 
 Named volumes retain OCR PostgreSQL, IAM PostgreSQL and broker AOF. Artifacts,
@@ -627,22 +625,22 @@ df -h /
 free -h
 ```
 
-| Symptom | Action |
-|---|---|
-| Docker daemon unavailable | Start the local Docker daemon and confirm `docker info` succeeds. Check the selected local Docker context. |
-| Docker permission denied | Ask the host administrator for Docker socket access through the approved host configuration. Docker access is privileged; avoid making the socket world-writable. |
-| Image build/download failure | Check disk/RAM, registry access and the named build step. Rerun `build.sh` after resolving the cause; startup does not build or pull. Do not substitute another developer's temporary image. |
-| Insufficient disk/RAM | Inspect the commands above, free unrelated capacity through the owner's normal process or allocate more resources. Do not reset project volumes. |
-| Missing generated configuration | On a fresh clone run `setup.sh`. On an existing install check `paths.sh`, the original user and state overrides; preserve partial/changed state for review. |
-| Paperless slow on first start | Database initialization, migrations and worker startup can take several minutes. Inspect webserver logs and retry status after initialization; do not delete data. |
-| Keycloak slow on first start | Allow database initialization/realm import and inspect Keycloak logs. Wait for OCR status before integrated Paperless startup. |
-| OCR Service unavailable | Check OCR status/logs and its database, broker, IAM and converter health. Keep admitted/uncertain work for recovery. |
-| Integration configuration missing | Complete OCR build/start/status, then Paperless setup/integrate/config/build/up-integrated in that order. Both checkouts must use the same Docker daemon. |
-| Provider/manifest binding changed | On an existing integration run `integrate.sh --refresh-provider` before Paperless setup/config/build/start. Do not hand-edit measured pins. |
-| TLS, broker or authentication failure | Check host time, certificate validity, matching state/volumes and supported ACL/UID mappings. Preserve TLS, authentication and integrity checks. |
-| Cloud disabled / `OCR_CLOUD_POLICY_CONFIGURATION` | Complete service-owned setup/policy preparation and integration refresh. UI endpoint/key values alone do not configure OCR Service. Local needs no Azure. |
-| Missing Azure configuration | Obtain the approved resource endpoint/tier/key and run `setup-cloud.sh` in a secure terminal. Configuration grants no submission authorization. |
-| Cloud configured but no recognition | Check pause gate, effective UI mode/overrides, accepted policy and supported options. Source-text handling may need no external recognition. |
+| Symptom                                           | Action                                                                                                                                                                                       |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Docker daemon unavailable                         | Start the local Docker daemon and confirm `docker info` succeeds. Check the selected local Docker context.                                                                                   |
+| Docker permission denied                          | Ask the host administrator for Docker socket access through the approved host configuration. Docker access is privileged; avoid making the socket world-writable.                            |
+| Image build/download failure                      | Check disk/RAM, registry access and the named build step. Rerun `build.sh` after resolving the cause; startup does not build or pull. Do not substitute another developer's temporary image. |
+| Insufficient disk/RAM                             | Inspect the commands above, free unrelated capacity through the owner's normal process or allocate more resources. Do not reset project volumes.                                             |
+| Missing generated configuration                   | On a fresh clone run `setup.sh`. On an existing install check `paths.sh`, the original user and state overrides; preserve partial/changed state for review.                                  |
+| Paperless slow on first start                     | Database initialization, migrations and worker startup can take several minutes. Inspect webserver logs and retry status after initialization; do not delete data.                           |
+| Keycloak slow on first start                      | Allow database initialization/realm import and inspect Keycloak logs. Wait for OCR status before integrated Paperless startup.                                                               |
+| OCR Service unavailable                           | Check OCR status/logs and its database, broker, IAM and converter health. Keep admitted/uncertain work for recovery.                                                                         |
+| Integration configuration missing                 | Complete OCR build/start/status, then Paperless setup/integrate/config/build/up-integrated in that order. Both checkouts must use the same Docker daemon.                                    |
+| Provider/manifest binding changed                 | On an existing integration run `integrate.sh --refresh-provider` before Paperless setup/config/build/start. Do not hand-edit measured pins.                                                  |
+| TLS, broker or authentication failure             | Check host time, certificate validity, matching state/volumes and supported ACL/UID mappings. Preserve TLS, authentication and integrity checks.                                             |
+| Cloud disabled / `OCR_CLOUD_POLICY_CONFIGURATION` | Complete service-owned setup/policy preparation and integration refresh. UI endpoint/key values alone do not configure OCR Service. Local needs no Azure.                                    |
+| Missing Azure configuration                       | Obtain the approved resource endpoint/tier/key and run `setup-cloud.sh` in a secure terminal. Configuration grants no submission authorization.                                              |
+| Cloud configured but no recognition               | Check pause gate, effective UI mode/overrides, accepted policy and supported options. Source-text handling may need no external recognition.                                                 |
 
 If **19443 is occupied**, choose a free `SD6_IAM_PORT` before initial OCR setup and
 keep the override. Existing state retains its saved port. If **18000 conflicts**, use

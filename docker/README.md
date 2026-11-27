@@ -1,6 +1,5 @@
 # Docker operations and Compose configuration
 
-
 Compose V2 **2.38.2** was inspected. Project-controlled configurations use `.yaml`;
 upstream `.yml` examples and genuine editor/laboratory configurations keep their
 established paths. Dockerfiles remain beside their source contexts. No dependency,
@@ -74,22 +73,22 @@ directory to compensate for a renamed overlay.
 
 ## Compose inventory
 
-| Previous file | Current file | Responsibility and services | Composition / inputs | Consumers and disposition |
-|---|---|---|---|---|
-| `docker/compose/compose.azure-ocr.yaml` | `docker/compose/compose.cloud.yaml` | Optional Cloud capability/provider configuration; ocr-service | Standalone composition. Private Azure key path; measured policy path/digest; saved provider | Renamed/moved: cloud_onboarding.py; provider-selection/cloud tests |
-| `docker/compose/compose.ocr-runtime.yaml` | `docker/compose/compose.runtime.yaml` | Shared durable runtime/broker/database; ocr-service, ocr-db, g5-broker, ocr-migrate | compose.iam.yaml; extends compose.yaml. SD6_LOCAL_* roots; OCR/migrator env files; existing feature flags | Renamed/moved: Standalone/integration launchers; onboarding tests |
-| `docker/compose/compose.compatibility-v4.local.yaml` | `docker/compose/compose.compatibility-v4.yaml` | Frozen compatibility revision 4; ocr-service, acl, django | JPEG integration composition. Distinct v4 image/snapshot identity | Renamed/moved: multiformat/control.py; retained evidence |
-| `docker/compose/compose.yaml` | `docker/compose/compose.yaml` | Base runtime; ocr-service | None; default target multiformat. Optional OCR env file, HTTP_PORT | Kept: Direct Compose; CI builds Dockerfile directly |
-| `docker/compose/compose.general-ocr.local.yaml` | `docker/compose/compose.general.yaml` | General admission profile; ocr-service | Integration + local OCR. TLS OCR database connection | Renamed/moved: multiformat/control.py |
-| `docker/compose/compose.ocr-enabled.local.yaml` | `docker/compose/compose.local-ocr.yaml` | Local OCR engine and result materialization; ocr-service, acl, django | Single-project integration. Retained signed/profile inputs | Renamed/moved: multiformat/control.py; historical integration commands |
-| `docker/compose/compose.jpeg-enabled.local.yaml` | `docker/compose/compose.jpeg.yaml` | JPEG-capable versioned profile; ocr-service, acl | Integration + local OCR + General. Pinned image/snapshot assets | Renamed/moved: multiformat/control.py |
-| `docker/compose/compose.iam.yaml` | `docker/compose/compose.iam.yaml` | Standalone IAM; postgres, keycloak | Standalone or before runtime. KEYCLOAK_* TLS/client/database inputs | Kept: IAM runbook; Docker launcher; onboarding tests |
-| `docker/compose/compose.compatibility-v2.local.yaml` | `docker/compose/compose.compatibility-v2.yaml` | Frozen compatibility revision 2; ocr-service, acl | JPEG integration composition. Distinct v2 image/snapshot identity | Renamed/moved: Retained compatibility runbooks; no CI consumer found |
-| `docker/compose/compose.multiformat.local.yaml` | `docker/compose/compose.multiformat.yaml` | Multiformat worker/converters/dependencies; ocr-service, acl, django, tika, gotenberg, ocr-converters | v4 integration; service definitions also extended by standalone. Converter TLS files; measured manifest digest; input roots | Renamed/moved: Standalone launcher; multiformat/control.py; onboarding tests |
-| `docker/compose/compose.keycloak.yaml` | `docker/compose/compose.keycloak.yaml` | Optional authenticated diagnostics; ocr-service | compose.yaml. Authentication__*, ConnectionStrings__OcrDb, KEYCLOAK_CA_CERT_FILE | Kept: IAM diagnostic runbook |
-| `docker/compose/compose.compatibility-v3.local.yaml` | `docker/compose/compose.compatibility-v3.yaml` | Frozen compatibility revision 3; ocr-service, acl | JPEG integration composition. Distinct v3 image/snapshot identity | Renamed/moved: Retained compatibility runbooks; no CI consumer found |
-| `docker/compose/compose.ocr-dev.yaml` | `docker/compose/compose.standalone.yaml` | Independent operational composition; Nine definitions including profile-only migrator | IAM + runtime; extends multiformat services. Generated state; SD6_IAM_PORT; Broker__RequestStream | Renamed/moved: scripts/docker/deployment.py; onboarding/cloud tests |
-| `docker/compose/compose.local-integration.yaml` | `docker/compose/compose.integration.yaml` | Retained single-project integration; OCR + ACL + django + own legacy/database/broker + IAM | Base + IAM; extends shared runtime. Reviewed private inputs/artifacts; explicit G5/selection flags | Renamed/moved: docker/local-compose.sh; multiformat/control.py |
+| Previous file                                        | Current file                                   | Responsibility and services                                                                           | Composition / inputs                                                                                                        | Consumers and disposition                                                    |
+| ---------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `docker/compose/compose.azure-ocr.yaml`              | `docker/compose/compose.cloud.yaml`            | Optional Cloud capability/provider configuration; ocr-service                                         | Standalone composition. Private Azure key path; measured policy path/digest; saved provider                                 | Renamed/moved: cloud_onboarding.py; provider-selection/cloud tests           |
+| `docker/compose/compose.ocr-runtime.yaml`            | `docker/compose/compose.runtime.yaml`          | Shared durable runtime/broker/database; ocr-service, ocr-db, g5-broker, ocr-migrate                   | compose.iam.yaml; extends compose.yaml. SD6_LOCAL_* roots; OCR/migrator env files; existing feature flags                   | Renamed/moved: Standalone/integration launchers; onboarding tests            |
+| `docker/compose/compose.compatibility-v4.local.yaml` | `docker/compose/compose.compatibility-v4.yaml` | Frozen compatibility revision 4; ocr-service, acl, django                                             | JPEG integration composition. Distinct v4 image/snapshot identity                                                           | Renamed/moved: multiformat/control.py; retained evidence                     |
+| `docker/compose/compose.yaml`                        | `docker/compose/compose.yaml`                  | Base runtime; ocr-service                                                                             | None; default target multiformat. Optional OCR env file, HTTP_PORT                                                          | Kept: Direct Compose; CI builds Dockerfile directly                          |
+| `docker/compose/compose.general-ocr.local.yaml`      | `docker/compose/compose.general.yaml`          | General admission profile; ocr-service                                                                | Integration + local OCR. TLS OCR database connection                                                                        | Renamed/moved: multiformat/control.py                                        |
+| `docker/compose/compose.ocr-enabled.local.yaml`      | `docker/compose/compose.local-ocr.yaml`        | Local OCR engine and result materialization; ocr-service, acl, django                                 | Single-project integration. Retained signed/profile inputs                                                                  | Renamed/moved: multiformat/control.py; historical integration commands       |
+| `docker/compose/compose.jpeg-enabled.local.yaml`     | `docker/compose/compose.jpeg.yaml`             | JPEG-capable versioned profile; ocr-service, acl                                                      | Integration + local OCR + General. Pinned image/snapshot assets                                                             | Renamed/moved: multiformat/control.py                                        |
+| `docker/compose/compose.iam.yaml`                    | `docker/compose/compose.iam.yaml`              | Standalone IAM; postgres, keycloak                                                                    | Standalone or before runtime. KEYCLOAK_* TLS/client/database inputs                                                         | Kept: IAM runbook; Docker launcher; onboarding tests                         |
+| `docker/compose/compose.compatibility-v2.local.yaml` | `docker/compose/compose.compatibility-v2.yaml` | Frozen compatibility revision 2; ocr-service, acl                                                     | JPEG integration composition. Distinct v2 image/snapshot identity                                                           | Renamed/moved: Retained compatibility runbooks; no CI consumer found         |
+| `docker/compose/compose.multiformat.local.yaml`      | `docker/compose/compose.multiformat.yaml`      | Multiformat worker/converters/dependencies; ocr-service, acl, django, tika, gotenberg, ocr-converters | v4 integration; service definitions also extended by standalone. Converter TLS files; measured manifest digest; input roots | Renamed/moved: Standalone launcher; multiformat/control.py; onboarding tests |
+| `docker/compose/compose.keycloak.yaml`               | `docker/compose/compose.keycloak.yaml`         | Optional authenticated diagnostics; ocr-service                                                       | compose.yaml. Authentication__*, ConnectionStrings__OcrDb, KEYCLOAK_CA_CERT_FILE                                            | Kept: IAM diagnostic runbook                                                 |
+| `docker/compose/compose.compatibility-v3.local.yaml` | `docker/compose/compose.compatibility-v3.yaml` | Frozen compatibility revision 3; ocr-service, acl                                                     | JPEG integration composition. Distinct v3 image/snapshot identity                                                           | Renamed/moved: Retained compatibility runbooks; no CI consumer found         |
+| `docker/compose/compose.ocr-dev.yaml`                | `docker/compose/compose.standalone.yaml`       | Independent operational composition; Nine definitions including profile-only migrator                 | IAM + runtime; extends multiformat services. Generated state; SD6_IAM_PORT; Broker__RequestStream                           | Renamed/moved: scripts/docker/deployment.py; onboarding/cloud tests          |
+| `docker/compose/compose.local-integration.yaml`      | `docker/compose/compose.integration.yaml`      | Retained single-project integration; OCR + ACL + django + own legacy/database/broker + IAM            | Base + IAM; extends shared runtime. Reviewed private inputs/artifacts; explicit G5/selection flags                          | Renamed/moved: docker/local-compose.sh; multiformat/control.py               |
 
 New `compose.retained-resources.yaml` contains external-volume/network bindings only.
 It is selected solely through integrity-protected migration metadata, never for fresh
@@ -152,11 +151,11 @@ OCR PostgreSQL owns jobs, provider execution, outbox and recovery state; IAM Pos
 owns Keycloak identities/configuration; Valkey owns event-stream/AOF data. Do not query
 another component's database as an integration mechanism.
 
-| Logical volume | Existing physical volume | Consumer / mount |
-|---|---|---|
-| ocr-database | sd6-ocr-dev_ocr-database | ocr-db /var/lib/postgresql |
-| g5-broker-data | sd6-ocr-dev_g5-broker-data | g5-broker /data |
-| iam-data | sd6-ocr-dev_iam-data | postgres /var/lib/postgresql |
+| Logical volume | Existing physical volume   | Consumer / mount             |
+| -------------- | -------------------------- | ---------------------------- |
+| ocr-database   | sd6-ocr-dev_ocr-database   | ocr-db /var/lib/postgresql   |
+| g5-broker-data | sd6-ocr-dev_g5-broker-data | g5-broker /data              |
+| iam-data       | sd6-ocr-dev_iam-data       | postgres /var/lib/postgresql |
 
 Artifacts, certificates, signing/trust inputs and provider checkpoints outside those
 volumes stay at their original private bind paths. Logical networks are `g5`, `iam`,
@@ -318,19 +317,19 @@ This is bounded local qualification on Linux/rootful Docker, using ordinary sour
 copies with new private state, synthetic documents and separate Compose projects.
 It is not a Git-clone, full CI, production or security-acceptance claim.
 
-| Area | Result and scope |
-|---|---|
-| Source builds | BUILD VERIFIED: Paperless, ACL, OCR final/default, multiformat, measured multiformat-local/manifests, migration and current Cloud target. Unchanged build-input evidence was reused; the Cloud target was rebuilt after the v4 correction. |
-| Independent onboarding | RUNTIME VERIFIED: standalone Paperless authentication/ingestion/restart persistence and standalone eight-service OCR readiness on independent synthetic state. |
-| Integrated Local | RUNTIME VERIFIED: three authenticated API uploads completed through ACL, TLS/signed streams, durable jobs/outbox and canonical materialization; request/correlation identities match, receipts are received and intakes applied. |
-| Broker lifecycle | PASS: restart, stop/up and recreation regenerate private tmpfs staging with the same AOF volume; TLS, owner-only files and broker grants retained. |
-| Integrated persistence | PASS: exact durable rows, documents/text/users, IAM identities, physical volumes, images and network topology preserved across restart, migration and rollback; no duplicate jobs/reapplication. The intake path has zero application-table rows; its evidence is the applied intake and received receipt. |
-| Synthetic project migration | PASS: both projects changed identities, reused nine physical volumes and existing networks, regained readiness/authentication and processed another Local request. Rollback retained that new document/job and restored the original synthetic identities. Sole-project volume consumers verified; all owned synthetic stacks stopped. |
+| Area                                | Result and scope                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source builds                       | BUILD VERIFIED: Paperless, ACL, OCR final/default, multiformat, measured multiformat-local/manifests, migration and current Cloud target. Unchanged build-input evidence was reused; the Cloud target was rebuilt after the v4 correction.                                                                                              |
+| Independent onboarding              | RUNTIME VERIFIED: standalone Paperless authentication/ingestion/restart persistence and standalone eight-service OCR readiness on independent synthetic state.                                                                                                                                                                          |
+| Integrated Local                    | RUNTIME VERIFIED: three authenticated API uploads completed through ACL, TLS/signed streams, durable jobs/outbox and canonical materialization; request/correlation identities match, receipts are received and intakes applied.                                                                                                        |
+| Broker lifecycle                    | PASS: restart, stop/up and recreation regenerate private tmpfs staging with the same AOF volume; TLS, owner-only files and broker grants retained.                                                                                                                                                                                      |
+| Integrated persistence              | PASS: exact durable rows, documents/text/users, IAM identities, physical volumes, images and network topology preserved across restart, migration and rollback; no duplicate jobs/reapplication. The intake path has zero application-table rows; its evidence is the applied intake and received receipt.                              |
+| Synthetic project migration         | PASS: both projects changed identities, reused nine physical volumes and existing networks, regained readiness/authentication and processed another Local request. Rollback retained that new document/job and restored the original synthetic identities. Sole-project volume consumers verified; all owned synthetic stacks stopped.  |
 | Cloud configuration/offline runtime | PASS: actual measured unified image/policies and helper integrity; 11 completed synthetic jobs including PDF/text, EML/PNG/XLSX, Off, Force and PDF/A-2; signed publication/receipt before ACK, 503 recovery and provider-default switches preserve admitted provider identity. Five POSTs targeted only the internal Azure substitute. |
-| Cloud durable restore | PASS: actual PostgreSQL dump/restore, with matching fingerprints for jobs, job_providers, outbox, provider_executions, provider_payloads, checkpoint_capacity, provider_rate and schema_migrations. |
-| Real Azure E2E | NOT EXECUTED: no real Azure request, credential change or quota consumption in this intervention. |
-| Final infrastructure regression | PASS: 95 tests run, 94 passed, one opt-in Docker trust test SKIPPED, zero failures. The focused 17-pass suite is a subset. Sandbox prerequisite failures remain separate historical evidence; the successful run used required ACL/socket access. |
-| Original installation | NOT MIGRATED / PENDING AUTHORIZATION: 14 original container IDs/images/start times/restart counts/mounts/networks and nine original volumes preserved. Read-only plans retain the original physical resources and image namespace. |
+| Cloud durable restore               | PASS: actual PostgreSQL dump/restore, with matching fingerprints for jobs, job_providers, outbox, provider_executions, provider_payloads, checkpoint_capacity, provider_rate and schema_migrations.                                                                                                                                     |
+| Real Azure E2E                      | NOT EXECUTED: no real Azure request, credential change or quota consumption in this intervention.                                                                                                                                                                                                                                       |
+| Final infrastructure regression     | PASS: 95 tests run, 94 passed, one opt-in Docker trust test SKIPPED, zero failures. The focused 17-pass suite is a subset. Sandbox prerequisite failures remain separate historical evidence; the successful run used required ACL/socket access.                                                                                       |
+| Original installation               | NOT MIGRATED / PENDING AUTHORIZATION: 14 original container IDs/images/start times/restart counts/mounts/networks and nine original volumes preserved. Read-only plans retain the original physical resources and image namespace.                                                                                                      |
 
 Measured synthetic downtime was 338.37 seconds for migration including archive
 creation, and 299.89 seconds for rollback. These are not original-installation downtime
@@ -417,13 +416,13 @@ base commands retain their repository-root build context. The isolated integrati
 builds repository source through Dockerfile-specific allowlists, with an additional
 database migration image target. It requires no temporary build-context directory.
 
-| File | Purpose |
-|---|---|
-| [compose/compose.yaml](compose/compose.yaml) | OCR base service; repository-root build context and optional root `.env` injection |
-| [compose/compose.keycloak.yaml](compose/compose.keycloak.yaml) | Official diagnostics overlay; combine after the base file |
-| [compose/compose.iam.yaml](compose/compose.iam.yaml) | Standalone existing Keycloak/PostgreSQL stack; separate IAM project and private environment |
+| File                                                                 | Purpose                                                                                             |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [compose/compose.yaml](compose/compose.yaml)                         | OCR base service; repository-root build context and optional root `.env` injection                  |
+| [compose/compose.keycloak.yaml](compose/compose.keycloak.yaml)       | Official diagnostics overlay; combine after the base file                                           |
+| [compose/compose.iam.yaml](compose/compose.iam.yaml)                 | Standalone existing Keycloak/PostgreSQL stack; separate IAM project and private environment         |
 | [compose/compose.integration.yaml](compose/compose.integration.yaml) | Isolated Django → ACL → OCR preparation; combine after base and IAM, always with `-p sd6-ocr-local` |
-| [keycloak/ocr-realm.json](keycloak/ocr-realm.json) | Unchanged official realm imported by IAM Compose |
+| [keycloak/ocr-realm.json](keycloak/ocr-realm.json)                   | Unchanged official realm imported by IAM Compose                                                    |
 
 The optional [compatibility revision 2 overlay](compose/compose.compatibility-v2.yaml)
 and [candidate manifest](manifests/engine-manifest-image.compatibility-v2.json) bind
@@ -523,3 +522,14 @@ local integration is separately described above. Embedded
 and test-generated Valkey/TLS assets stay with their existing producers.
 See [verification and move mapping](../specs/docker-configuration.md) and the
 [shared environment guide](../../specs/migration/ocr/environment-configuration.md).
+
+## Public integration contracts
+
+The optional Paperless integration uses the sibling repository's canonical
+`paperless-ngx/contracts/ocr/` catalog. Source packaging and retained integration
+Compose files use that public path; no `specs/` directory is needed. Independent
+OCR continues to use its unchanged, digest-pinned `contracts/catalog/` and
+`contracts/runtime/` distribution. See the
+[deployment verification record](../../paperless-ngx/docker/contract-deployment-verification.md)
+in the paired Paperless checkout. The normal standalone onboarding commands are
+unchanged.

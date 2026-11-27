@@ -27,7 +27,9 @@ def copy_source(source, target):
         target.mkdir(parents=True)
         for child in sorted(source.iterdir()):
             runtime_bin = child.name == "bin" and "rootfs" in child.parts
-            if (child.name in EXCLUDED and not runtime_bin) or child.name.startswith(".env."):
+            if (child.name in EXCLUDED and not runtime_bin) or child.name.startswith(
+                ".env."
+            ):
                 continue
             copy_source(child, target / child.name)
         shutil.copystat(source, target)
@@ -46,7 +48,9 @@ def main():
     args = parser.parse_args()
     workspace = Path(__file__).resolve().parents[2]
     repositories = {
-        "paperless-ngx": (args.paperless_repository or workspace / "paperless-ngx").resolve(),
+        "paperless-ngx": (
+            args.paperless_repository or workspace / "paperless-ngx"
+        ).resolve(),
         "ocr-service": (args.ocr_repository or workspace / "ocr-service").resolve(),
     }
     output = args.output.resolve()
@@ -65,7 +69,7 @@ def main():
             "PaperlessAcl/Dockerfile",
             "PaperlessAcl/Dockerfile.dockerignore",
             "PaperlessAcl/src",
-            "specs/ocr-migration-design/contracts",
+            "contracts/ocr",
         ],
         "ocr-service": [
             "Dockerfile",
@@ -84,7 +88,9 @@ def main():
     }
     for component, paths in inputs.items():
         for relative in paths:
-            copy_source(repositories[component] / relative, output / component / relative)
+            copy_source(
+                repositories[component] / relative, output / component / relative
+            )
     print(
         "Prepared isolated source-only build contexts; no runtime environment was generated."
     )

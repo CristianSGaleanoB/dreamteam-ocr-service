@@ -6,7 +6,6 @@ services:
       file: compose.runtime.yaml
       service: ocr-service
     ports: !override []
-
   acl:
     build:
       context: ../../..
@@ -17,7 +16,7 @@ services:
       - path: ../../../paperless-ngx/PaperlessAcl/.env
         required: true
     environment:
-      Acl__G5__Runtime__CatalogRoot: /app/canonical-contracts/catalog
+      Acl__G5__Runtime__CatalogRoot: /app/canonical-contracts
       ASPNETCORE_ENVIRONMENT: Production
       Acl__Historical__Enabled: 'false'
       Acl__G5__Enabled: ${Acl__G5__Enabled:-false}
@@ -53,7 +52,6 @@ services:
     depends_on:
       g5-broker: {condition: service_started}
       keycloak: {condition: service_healthy}
-
   django:
     build:
       context: ../../../paperless-ngx
@@ -99,7 +97,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
-        source: ../../../paperless-ngx/specs/ocr-migration-design/contracts
+        source: ../../../paperless-ngx/contracts/ocr
         target: /opt/ocr-contracts
         read_only: true
         bind: {create_host_path: false}
@@ -111,7 +109,6 @@ services:
     depends_on:
       django-db: {condition: service_healthy}
       legacy-broker: {condition: service_started}
-
   django-db:
     image: postgres:18.4
     environment:
@@ -131,34 +128,28 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
-
   legacy-broker:
     image: docker.io/valkey/valkey:9-alpine
-    volumes: [legacy-broker-data:/data]
+    volumes: ['legacy-broker-data:/data']
     networks: [legacy]
-
   ocr-db:
     extends:
       file: compose.runtime.yaml
       service: ocr-db
-
   g5-broker:
     extends:
       file: compose.runtime.yaml
       service: g5-broker
-
   ocr-migrate:
     extends:
       file: compose.runtime.yaml
       service: ocr-migrate
-
   # Reuse the unchanged realm and TLS-only Keycloak service from compose.iam.yaml.
   # Keep the IAM database off the client-facing IAM network in this topology.
   postgres:
     networks: !override [iam-database]
   keycloak:
     networks: !override [iam, iam-database]
-
 networks:
   legacy: {internal: true}
   connector: {internal: true}
