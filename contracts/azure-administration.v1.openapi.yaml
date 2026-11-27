@@ -1,0 +1,147 @@
+openapi: 3.1.0
+info:
+  title: OCR Azure administrative configuration
+  version: 1.0.0
+  description: >-
+    Critical-review draft. Separate from document processing. All operations require
+    HTTPS and a correlation UUID. Configuration tokens must have the exact
+    paperless-django-ocr azp; policy reads require ocr-svc6-acl azp.
+servers:
+  - url: https://ocr-service:8443
+security:
+  - serviceOAuth: [ocr.config.manage]
+paths:
+  /admin/azure:
+    x-acl-path: /api/ocr/configuration
+    parameters:
+      - $ref: '#/components/parameters/Correlation'
+    get:
+      operationId: readAzureConfiguration
+      responses:
+        '200':
+          $ref: '#/components/responses/Status'
+        '401':
+          description: Authentication required
+        '403':
+          description: Exact configuration identity and scope required
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    put:
+      operationId: configureAzure
+      description: >-
+        Persists credentials and measures policy without contacting Azure.
+        Exact idempotent retry returns its original result while still current.
+        Superseded or conflicting retries fail with 409. No API key is returned.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Update'
+      responses:
+        '200':
+          $ref: '#/components/responses/Status'
+        '400':
+          description: Invalid, incomplete or oversized configuration (maximum 8192 bytes)
+        '401':
+          description: Authentication required
+        '403':
+          description: Exact configuration identity and scope required
+        '409':
+          description: Revision, operation identity or superseded-retry conflict
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /admin/azure/policies:
+    x-acl-path: /api/ocr/configuration/policy
+    x-acl-security: paperless-django-ocr with ocr.dispatch
+    parameters:
+      - $ref: '#/components/parameters/Correlation'
+    get:
+      operationId: readAcceptedAzurePolicies
+      security:
+        - serviceOAuth: [ocr.policy.read]
+      responses:
+        '200':
+          $ref: '#/components/responses/Status'
+        '401':
+          description: Authentication required
+        '403':
+          description: Exact policy-reader identity and scope required
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    serviceOAuth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://keycloak:18443/realms/ocr-svc6/protocol/openid-connect/token
+          scopes:
+            ocr.config.manage: Manage service-owned Azure configuration only
+            ocr.policy.read: Read accepted non-sensitive policy metadata only
+  parameters:
+    Correlation:
+      name: X-Correlation-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Status:
+      description: Persisted non-sensitive configuration metadata; Cache-Control no-store
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Status'
+    Unavailable:
+      description: Configuration unavailable or outcome uncertain; no input values in errors
+  schemas:
+    Update:
+      type: object
+      additionalProperties: false
+      required: [operation_id, expected_revision, endpoint, authorized]
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 0
+        endpoint:
+          type: string
+          description: Public Azure HTTPS resource root; empty only when preserving an unselected configuration
+        api_key:
+          type: [string, 'null']
+          writeOnly: true
+          minLength: 1
+          maxLength: 4096
+          description: Omit or null to preserve the current key. All-asterisk placeholders are rejected.
+        authorized:
+          type: boolean
+          description: Explicit administrator authorization to send document content externally
+    Status:
+      type: object
+      additionalProperties: false
+      required: [revision, configured, authorized, policy_digest, endpoint, policy_digests]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        configured:
+          type: boolean
+        authorized:
+          type: boolean
+        policy_digest:
+          type: [string, 'null']
+          pattern: '^[a-f0-9]{64}$'
+        endpoint:
+          type: string
+        policy_digests:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            pattern: '^[a-f0-9]{64}$'

@@ -153,3 +153,12 @@ the verified legacy lock, installed independently using binary-only/hash-checked
 They do not import, install or execute the Paperless application. The API image exposes health
 and development OpenAPI only; the real processor is not an event publisher or a result endpoint.
 Full scope, image identity, tests and limits: [SVC-2 verification](../specs/overview.md#svc-2-restricted-g5-implementation-and-verification-2026-11-04).
+
+## Runtime Azure administrative registry (2026-11-27, NOT VERIFIED)
+
+[Administrative configuration v1](azure-administration-v1.md) is separate from all
+G5 document/event schemas. The owner-authorized UI configuration change adds a
+trusted host-only policy lookup to the canonical C# validator and re-vendors that
+source with a regenerated distribution manifest and loader pin. No JSON schema,
+profile, vector or event shape changes. The default validator still refuses Cloud
+without a trusted registry. No tests or runtime verification were run for this change.
