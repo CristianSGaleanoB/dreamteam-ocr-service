@@ -29,3 +29,7 @@ tests/
 **/*.rej
 **/*.swp
 **/*~
+
+**/.git
+**/.git/**
+**/.gitignore

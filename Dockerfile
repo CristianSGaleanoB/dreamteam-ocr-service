@@ -15,7 +15,7 @@ FROM mcr.microsoft.com/dotnet/aspnet@sha256:8af87eba5e7cdafb1514d7388be287365da9
 FROM ghcr.io/astral-sh/uv@sha256:768543c09cfe47d3d08c3cbfffadead2029a96d19c3c05285c8b6c6f637aa3a8 AS engine
 RUN sed -i 's@http://deb.debian.org/debian-security@https://snapshot.debian.org/archive/debian-security/20261104T000000Z/@; s@http://deb.debian.org/debian@https://snapshot.debian.org/archive/debian/20261104T000000Z/@' /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::Check-Valid-Until=false update \
-    && apt-get install --yes --no-install-recommends ghostscript=10.05.1~dfsg-1+deb13u1 libgs10=10.05.1~dfsg-1+deb13u1 libgs10-common=10.05.1~dfsg-1+deb13u1 libgs-common=10.05.1~dfsg-1+deb13u1 tesseract-ocr=5.5.0-1+b1 tesseract-ocr-eng=1:4.1.0-2 poppler-utils=25.03.0-5+deb13u4 libpoppler147=25.03.0-5+deb13u4 qpdf=12.2.0-1 libicu76 unpaper \
+    && apt-get install --yes --no-install-recommends ghostscript=10.05.1~dfsg-1+deb13u1 libgs10=10.05.1~dfsg-1+deb13u1 libgs10-common=10.05.1~dfsg-1+deb13u1 libgs-common=10.05.1~dfsg-1+deb13u1 tesseract-ocr=5.5.0-1+b1 tesseract-ocr-eng=1:4.1.0-2 poppler-utils=25.03.0-5+deb13u4 libpoppler147=25.03.0-5+deb13u4 qpdf=12.2.0-1 libicu76 unpaper libgssapi-krb5-2 util-linux openjdk-21-jre-headless \
     && rm -rf /var/lib/apt/lists/*
 COPY contracts/engine-requirements.txt /opt/engine-requirements.txt
 RUN uv venv /opt/ocr --python /usr/local/bin/python3 \
@@ -23,6 +23,17 @@ RUN uv venv /opt/ocr --python /usr/local/bin/python3 \
     && echo '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2  /usr/share/tesseract-ocr/5/tessdata/eng.traineddata' | sha256sum -c - \
     && test "$(/opt/ocr/bin/ocrmypdf --version)" = '17.12.1' \
     && test "$(gs --version)" = '10.05.1'
+COPY contracts/cloud-document-requirements.txt /opt/cloud-document-requirements.txt
+RUN uv venv /opt/document --python /usr/local/bin/python3 \
+    && uv pip install --python /opt/document/bin/python --require-hashes --only-binary=:all: --no-deps -r /opt/cloud-document-requirements.txt \
+    && uv pip check --python /opt/document/bin/python
+ADD --checksum=sha256:04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23 https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.4-installer.zip /tmp/verapdf-installer.zip
+COPY docker/azure/verapdf-install.xml /tmp/verapdf-install.xml
+RUN /opt/document/bin/python -I -B -c "import zipfile; zipfile.ZipFile('/tmp/verapdf-installer.zip').extractall('/tmp/verapdf-installer')" \
+    && java -jar /tmp/verapdf-installer/verapdf-greenfield-1.30.4/verapdf-izpack-installer-1.30.4.jar /tmp/verapdf-install.xml \
+    && /opt/verapdf/verapdf --version \
+    && rm -rf /tmp/verapdf-installer /tmp/verapdf-installer.zip /tmp/verapdf-install.xml
+COPY --chmod=755 docker/azure/verify-pdfa.sh /usr/local/bin/ocr-verapdf
 COPY --from=dotnet-runtime /usr/share/dotnet /usr/share/dotnet
 ENV PATH="/opt/ocr/bin:/usr/share/dotnet:/usr/local/bin:/usr/bin:/bin" DOTNET_ROOT=/usr/share/dotnet PYTHONDONTWRITEBYTECODE=1 OMP_THREAD_LIMIT=1
 WORKDIR /app
@@ -57,6 +68,15 @@ FROM multiformat-engine AS multiformat
 ENV ASPNETCORE_HTTP_PORTS=8080
 COPY --from=build /app/publish .
 COPY contracts/ contracts/
+# Preserve the immutable v4 payload without removing source documentation or
+# relaxing byte-level integrity. Functional source drift fails before packaging.
+COPY --chown=1654:1654 docker/compatibility/ /app/compatibility/
+COPY --chown=1654:1654 docker/manifests/engine-manifest-image.compatibility-v4.json /app/compatibility/v4/manifest.json
+RUN /opt/ocr/bin/python -I -B /app/compatibility/verify_source.py \
+    --source /app/Engines/prepare_image.py \
+    --artifact /app/compatibility/v4/prepare_image.py \
+    --manifest /app/compatibility/v4/manifest.json
+COPY --chown=1654:1654 docker/compatibility/v4/prepare_image.py /app/Engines/prepare_image.py
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "OcrService.Api.dll"]
 
@@ -70,34 +90,8 @@ FROM scratch AS multiformat-manifests
 COPY --from=multiformat-local /app/deployment/multiformat-manifest.json /multiformat-manifest.json
 COPY --from=multiformat-local /app/deployment/deployment-pins.env /deployment-pins.env
 
-FROM ghcr.io/astral-sh/uv@sha256:768543c09cfe47d3d08c3cbfffadead2029a96d19c3c05285c8b6c6f637aa3a8 AS cloud-tools
-RUN sed -i 's@http://deb.debian.org/debian-security@https://snapshot.debian.org/archive/debian-security/20261104T000000Z/@; s@http://deb.debian.org/debian@https://snapshot.debian.org/archive/debian/20261104T000000Z/@' /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Check-Valid-Until=false update \
-    && apt-get install --yes --no-install-recommends poppler-utils=25.03.0-5+deb13u4 libpoppler147=25.03.0-5+deb13u4 qpdf=12.2.0-1 libicu76 libgssapi-krb5-2 util-linux \
-    && rm -rf /var/lib/apt/lists/*
-COPY contracts/cloud-document-requirements.txt /opt/cloud-document-requirements.txt
-RUN uv venv /opt/document --python /usr/local/bin/python3 \
-    && uv pip install --python /opt/document/bin/python --require-hashes --only-binary=:all: --no-deps -r /opt/cloud-document-requirements.txt \
-    && uv pip check --python /opt/document/bin/python \
-    && ! command -v tesseract && ! command -v ocrmypdf
-COPY --from=dotnet-runtime /usr/share/dotnet /usr/share/dotnet
-ENV PATH="/opt/document/bin:/usr/share/dotnet:/usr/local/bin:/usr/bin:/bin" DOTNET_ROOT=/usr/share/dotnet PYTHONDONTWRITEBYTECODE=1
-RUN apt-get -o Acquire::Check-Valid-Until=false update \
-    && apt-get install --yes --no-install-recommends openjdk-21-jre-headless \
-    && rm -rf /var/lib/apt/lists/*
-ADD --checksum=sha256:04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23 https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.4-installer.zip /tmp/verapdf-installer.zip
-COPY docker/azure/verapdf-install.xml /tmp/verapdf-install.xml
-RUN /opt/document/bin/python -I -B -c "import zipfile; zipfile.ZipFile('/tmp/verapdf-installer.zip').extractall('/tmp/verapdf-installer')" \
-    && java -jar /tmp/verapdf-installer/verapdf-greenfield-1.30.4/verapdf-izpack-installer-1.30.4.jar /tmp/verapdf-install.xml \
-    && /opt/verapdf/verapdf --version \
-    && rm -rf /tmp/verapdf-installer /tmp/verapdf-installer.zip /tmp/verapdf-install.xml
-COPY --chmod=755 docker/azure/verify-pdfa.sh /usr/local/bin/ocr-verapdf
-
-FROM cloud-tools AS cloud
-WORKDIR /app
+FROM multiformat AS cloud
 ENV ASPNETCORE_HTTP_PORTS=8080 Ocr__Provider=local Ocr__CloudEnabled=false
-COPY --from=build /app/publish .
-COPY contracts/ contracts/
 COPY --chown=1654:1654 docker/multiformat/gateway.py /app/deployment/gateway.py
 USER 1654:1654
 EXPOSE 8080

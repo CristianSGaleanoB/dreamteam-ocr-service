@@ -15,9 +15,9 @@ WORKSPACE = Path(__file__).resolve().parents[3]
 SERVICE = WORKSPACE / 'ocr-service'
 LOCAL = SERVICE / 'docker/.local/multiformat'
 PRIVATE = ['paperless-ngx/.env', 'paperless-ngx/PaperlessAcl/.env', 'ocr-service/.env', 'ocr-service/iam/.env']
-FILES = ['compose.yaml', 'compose.iam.yaml', 'compose.local-integration.yaml',
-         'compose.ocr-enabled.local.yaml', 'compose.general-ocr.local.yaml',
-         'compose.jpeg-enabled.local.yaml', 'compose.compatibility-v4.local.yaml']
+FILES = ['compose.yaml', 'compose.iam.yaml', 'compose.integration.yaml',
+         'compose.local-ocr.yaml', 'compose.general.yaml',
+         'compose.jpeg.yaml', 'compose.compatibility-v4.yaml']
 DEPENDENCIES = ['postgres', 'keycloak', 'django-db', 'ocr-db', 'g5-broker', 'legacy-broker']
 APPLICATIONS = ['ocr-service', 'acl', 'django']
 CONVERTERS = ['tika', 'gotenberg', 'ocr-converters']
@@ -43,7 +43,7 @@ def compose(*args, multiformat=True):
     if multiformat and pins.is_file():
         cmd += ['--env-file', str(pins)]
     cmd += ['-p', 'sd6-ocr-local']
-    for name in FILES + (['compose.multiformat.local.yaml'] if multiformat else []):
+    for name in FILES + (['compose.multiformat.yaml'] if multiformat else []):
         cmd += ['-f', str(SERVICE / 'docker/compose' / name)]
     return cmd + list(args)
 
