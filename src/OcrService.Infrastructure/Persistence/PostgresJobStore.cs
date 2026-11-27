@@ -13,6 +13,7 @@ public sealed class PostgresJobStore : IJobStore
     private readonly PostgresDatabase database;
     /// <summary>Selected event-version validator used for identity and immutable fingerprints.</summary>
     private readonly IJobEventContracts contracts;
+    public bool RuntimeCloudAdministration { private get; init; }
     /// <summary>Binds the job store to the database and selected contracts; EventContracts overloads retain the synthetic lane.</summary>
     /// <param name="options">PostgreSQL connection, transaction, pool and lease settings.</param>
     /// <param name="contracts">Validated event-contract boundary.</param>
@@ -42,6 +43,19 @@ public sealed class PostgresJobStore : IJobStore
         {
             return await database.WriteAsync(async (connection, transaction, ct) =>
             {
+                if (RuntimeCloudAdministration && request.Provider == "azure-document-intelligence")
+                {
+                    await using (var gate = PostgresDatabase.Command(connection, transaction,
+                        "SELECT pg_advisory_xact_lock(1966656837)")) await gate.ExecuteNonQueryAsync(ct);
+                    if (await Read(connection, transaction, key, ct) is null)
+                    {
+                        using var body = System.Text.Json.JsonDocument.Parse(requestBody);
+                        var digest = body.RootElement.GetProperty("snapshot").GetProperty("execution_policy").GetProperty("manifest_digest").GetString()!;
+                        await using var accepted = PostgresDatabase.Command(connection, transaction,
+                            "SELECT authorized AND policy_digest=@digest FROM ocr_service.azure_configuration WHERE singleton", ("digest", digest));
+                        if (await accepted.ExecuteScalarAsync(ct) is not true) throw new IdentityConflict();
+                    }
+                }
                 if (!await RegisterEvent(connection, transaction, request, fingerprint, ct)) throw new IdentityConflict();
                 await using var insert = PostgresDatabase.Command(connection, transaction, """
                     INSERT INTO ocr_service.jobs(request_id,generation,request_body,fingerprint)

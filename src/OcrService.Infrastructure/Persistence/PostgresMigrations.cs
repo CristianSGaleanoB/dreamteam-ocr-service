@@ -65,6 +65,7 @@ public static class PostgresMigrations
         }, cancellationToken);
         await ApplyProviderRateAsync(database, options.RuntimeRole, cancellationToken);
         await ApplyJobProvidersAsync(database, options.RuntimeRole, cancellationToken);
+        await ApplyAzureConfigurationAsync(database, options.RuntimeRole, cancellationToken);
     }
 
     /// <summary>Applies or digest-verifies the optional resource-pacing migration under a transaction advisory lock.</summary>
@@ -142,6 +143,38 @@ public static class PostgresMigrations
     /// <summary>Requires a separate restricted runtime role and serializes checksum-verified base schema/grant installation.</summary>
     /// <param name="options">PostgreSQL connection, transaction, pool and lease settings.</param>
     /// <param name="cancellationToken">Cooperative cancellation for this operation and its delegated I/O.</param>
+    private static Task ApplyAzureConfigurationAsync(PostgresDatabase database, string runtimeRole, CancellationToken cancellationToken) =>
+        database.WriteAsync(async (connection, transaction, ct) =>
+        {
+            await using (var ownership = PostgresDatabase.Command(connection, transaction,
+                "SELECT pg_advisory_xact_lock(1966656836)")) await ownership.ExecuteNonQueryAsync(ct);
+            await using var stream = typeof(PostgresMigrations).Assembly.GetManifestResourceStream(
+                "OcrService.Infrastructure.Persistence.Migrations.005_azure_configuration.sql")
+                ?? throw new InvalidDataException("Azure configuration migration is missing.");
+            using var reader = new StreamReader(stream);
+            var sql = await reader.ReadToEndAsync(ct);
+            var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sql)));
+            await using var version = PostgresDatabase.Command(connection, transaction,
+                "SELECT digest FROM ocr_service.schema_migrations WHERE version=5");
+            var existing = await version.ExecuteScalarAsync(ct);
+            if (existing is null)
+            {
+                await using (var migration = PostgresDatabase.Command(connection, transaction, sql)) await migration.ExecuteNonQueryAsync(ct);
+                await using var record = PostgresDatabase.Command(connection, transaction,
+                    "INSERT INTO ocr_service.schema_migrations(version,digest) VALUES (5,@digest)", ("digest", digest));
+                await record.ExecuteNonQueryAsync(ct);
+            }
+            else if (!string.Equals((string)existing, digest, StringComparison.Ordinal))
+                throw new InvalidDataException("Azure configuration migration digest mismatch.");
+            await using var grants = PostgresDatabase.Command(connection, transaction, $"""
+                GRANT SELECT,UPDATE ON ocr_service.azure_configuration TO "{runtimeRole}";
+                GRANT SELECT,INSERT ON ocr_service.azure_policies,ocr_service.azure_configuration_operations TO "{runtimeRole}";
+                GRANT UPDATE(protected_configuration) ON ocr_service.azure_policies TO "{runtimeRole}";
+                """);
+            await grants.ExecuteNonQueryAsync(ct);
+            return true;
+        }, cancellationToken);
+
     private static Task ApplyBaseAsync(DatabaseOptions options, CancellationToken cancellationToken)
     {
         if (!Regex.IsMatch(options.RuntimeRole, "^[a-z][a-z0-9_]{0,62}$", RegexOptions.CultureInvariant))
