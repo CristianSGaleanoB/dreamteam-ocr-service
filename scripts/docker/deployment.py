@@ -671,6 +671,7 @@ def setup():
                 "registry_sha256": registry_digest,
                 "django_client_secret": credentials["django-oauth"],
                 "django_search_secret": credentials["django-search-oauth"],
+                "acl_search_secret": credentials["acl-search-oauth"],
                 "search_publisher_password": credentials["search-publisher"],
                 "search_stream": "search.indexing.v1",
             },
