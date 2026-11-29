@@ -24,5 +24,5 @@ exec docker compose \
     -p sd6-ocr-local \
     -f ocr-service/docker/compose/compose.yaml \
     -f ocr-service/docker/compose/compose.iam.yaml \
-    -f ocr-service/docker/compose/compose.integration.yaml \
-    -f ocr-service/docker/compose/compose.frontend.yaml "$@"
+    -f ocr-service/docker/compose/compose.integration.yaml "$@"
+# Standalone frontend lives in the frontend repo: frontend/docker/frontend.sh
