@@ -1,0 +1,23 @@
+# Standalone frontend service (US-53). Serves the React SPA statically on
+# loopback; the browser calls Django directly, so this service joins no
+# internal network and depends on no other Compose service.
+#
+# Use either with the retained single-project stack (already wired into
+# docker/local-compose.sh) or on its own via docker/frontend.sh after the
+# current scripts/docker stacks are up. Requires a sibling checkout:
+#
+#   <workspace>/
+#     ocr-service/
+#     frontend/
+#
+# Django must allow the SPA origin in PAPERLESS_CORS_ALLOWED_HOSTS
+# (http://127.0.0.1:3000 by default, http://localhost:5173 for pnpm dev).
+services:
+  frontend:
+    build:
+      context: ../../../frontend
+    image: sd6-frontend:local
+    ports:
+      - '127.0.0.1:${FRONTEND_PORT:-3000}:80'
+    environment:
+      API_BASE_URL: ${FRONTEND_API_BASE_URL:-http://127.0.0.1:18000/api/}
