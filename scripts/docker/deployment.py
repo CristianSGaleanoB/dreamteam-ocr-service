@@ -49,6 +49,7 @@ PROJECT = os.environ.get(
 if not re.fullmatch(r"[a-z0-9][a-z0-9_-]+", PROJECT):
     raise RuntimeError("Invalid OCR Compose project identity")
 FILES = ["compose.iam.yaml", "compose.runtime.yaml", "compose.standalone.yaml"]
+SEARCH_FILE = "compose.search.yaml"
 SERVICES = [
     "postgres",
     "keycloak",
@@ -59,8 +60,23 @@ SERVICES = [
     "ocr-converters",
     "ocr-service",
 ]
+SEARCH_SERVICES = ["search-broker", "elasticsearch", "search-api"]
 
-RESOURCE_VOLUMES = ["ocr-database", "g5-broker-data", "iam-data"]
+
+def search_enabled():
+    """Unified Search is available only in states provisioned with it (US-55).
+
+    Pre-search states behave exactly as before, plus a notice where relevant.
+    """
+    return (STATE / "search.env").is_file()
+
+RESOURCE_VOLUMES = [
+    "ocr-database",
+    "g5-broker-data",
+    "iam-data",
+    "search-engine-data",
+    "search-broker-data",
+]
 RESOURCE_NETWORKS = [
     "iam",
     "g5",
@@ -69,6 +85,7 @@ RESOURCE_NETWORKS = [
     "conversion",
     "tika-conversion",
     "gotenberg-conversion",
+    "search",
 ]
 RESOURCE_PROJECT = recorded_project
 if (STATE / "ready.json").is_file():
@@ -137,9 +154,13 @@ def compose_without_azure(*args):
     ]
     if (STATE / "build/deployment-pins.env").is_file():
         command += ["--env-file", str(STATE / "build/deployment-pins.env")]
+    if search_enabled():
+        command += ["--env-file", str(STATE / "search.env")]
     command += ["-p", PROJECT]
     for filename in FILES:
         command += ["-f", str(REPO / "docker/compose" / filename)]
+    if search_enabled():
+        command += ["-f", str(REPO / "docker/compose" / SEARCH_FILE)]
     if (STATE / "network-plan.json").exists():
         command += ["-f", str(STATE / "network-plan.json")]
     if (STATE / "retained-resources.env").is_file():
@@ -212,6 +233,8 @@ def compose(*args, provider=None, recovery=None):
     ]
     if (STATE / "build/deployment-pins.env").is_file():
         command += ["--env-file", str(STATE / "build/deployment-pins.env")]
+    if search_enabled():
+        command += ["--env-file", str(STATE / "search.env")]
     provider = provider or selected_provider()
     recovery = cloud_recovery_enabled() if recovery is None else recovery
     cloud = provider == "azure-document-intelligence" or recovery
@@ -243,6 +266,8 @@ def compose(*args, provider=None, recovery=None):
         command += ["-f", str(STATE / "network-plan.json")]
     if cloud:
         command += ["-f", str(REPO / "docker/compose/compose.cloud.yaml")]
+    if search_enabled():
+        command += ["-f", str(REPO / "docker/compose" / SEARCH_FILE)]
     if (STATE / "retained-resources.env").is_file():
         command += [
             "--env-file",
@@ -423,6 +448,7 @@ def setup():
     )
     write("inputs/public/ca.pem", ca, 0o644)
     write("inputs/valkey/ca.pem", ca, 0o644)
+    write("inputs/search-broker/ca.pem", ca, 0o644)
     for directory, host in [
         ("postgres", "ocr-db"),
         ("valkey", "g5-broker"),
@@ -430,6 +456,8 @@ def setup():
         ("acl", "acl"),
         ("worker", "ocr-service"),
         ("converters", "ocr-converters"),
+        ("search-broker", "search-broker"),
+        ("search-api", "search-api"),
     ]:
         certificate(directory, host)
     now = datetime.now(timezone.utc)
@@ -485,6 +513,8 @@ def setup():
             "acl-search-oauth",
             "acl-broker",
             "worker-broker",
+            "search-indexer",
+            "search-publisher",
         ]
     }
     for directory, credential in [("acl", "acl-broker"), ("worker", "worker-broker")]:
@@ -516,7 +546,7 @@ def setup():
     grant(STATE / "inputs/postgres-init", 999, "rx")
     grant(STATE / "inputs/postgres-init/10-roles.sql", 999, "r")
     # Public config/certificates only; passwords and key stay mode 0600.
-    for folder in ["postgres", "valkey", "public"]:
+    for folder in ["postgres", "valkey", "public", "search-broker"]:
         (STATE / "inputs" / folder).chmod(0o755)
     request, outcome, dead = (
         "sd6.ocr.local.requests",
@@ -540,6 +570,31 @@ def setup():
         "tls-ca-cert-file /run/ocr-valkey/ca.pem\naclfile /tmp/ocr-users.acl\n"
         "dir /data\nappendonly yes\nappendfsync always\nmaxmemory-policy noeviction\n",
         0o644,
+    )
+    # Search indexing broker (US-55): same TLS-only shape, single stream,
+    # static ACL (no SAVE ever rewrites the read-only mount).
+    search_stream = "search.indexing.v1"
+    indexer_reads = "+xgroup|create +xreadgroup +xautoclaim +xpending +xack +xinfo +xlen +xread"
+    publisher_writes = "+xadd +xgroup|create +xlen +xinfo +xpending"
+    indexer_hash = hashlib.sha256(credentials["search-indexer"].encode()).hexdigest()
+    publisher_hash = hashlib.sha256(credentials["search-publisher"].encode()).hexdigest()
+    write(
+        "inputs/search-broker/users.acl",
+        "user default off\n"
+        + f"user search_indexer reset on #{indexer_hash} resetchannels -@all {commands} (~{search_stream} {indexer_reads})\n"
+        + f"user search_publisher reset on #{publisher_hash} resetchannels -@all {commands} (~{search_stream} {publisher_writes})\n",
+    )
+    write(
+        "inputs/search-broker/valkey.conf",
+        "bind 0.0.0.0\nport 0\ntls-port 6379\ntls-auth-clients no\n"
+        "tls-cert-file /run/search-broker/server.crt\ntls-key-file /run/search-broker-tls/server.key\n"
+        "tls-ca-cert-file /run/search-broker/ca.pem\naclfile /run/search-broker-tls/users.acl\n"
+        "dir /data\nappendonly yes\nappendfsync everysec\nmaxmemory-policy noeviction\n",
+        0o644,
+    )
+    env_file(
+        "search.env",
+        {"SEARCH_INDEXER_PASSWORD": credentials["search-indexer"]},
     )
     ocr = example(REPO / ".env.example")
     connection = lambda role: (
@@ -580,6 +635,7 @@ def setup():
         ("worker", 1654),
         ("converters", 1654),
         ("keycloak", 1000),
+        ("search-api", 1654),
     ]:
         base = STATE / "inputs" / directory
         grant(base, uid, "rx")
@@ -608,6 +664,9 @@ def setup():
                 "project": PROJECT,
                 "registry_sha256": registry_digest,
                 "django_client_secret": credentials["django-oauth"],
+                "django_search_secret": credentials["django-search-oauth"],
+                "search_publisher_password": credentials["search-publisher"],
+                "search_stream": "search.indexing.v1",
             },
             indent=2,
         )
@@ -738,10 +797,11 @@ def model(*, provider=None, recovery=None, local_only=False):
         for mount in service.get("volumes", []):
             if mount["type"] == "bind" and not Path(mount["source"]).exists():
                 raise RuntimeError("Missing bind source; configuration withheld")
-    if set(config["services"]) != set(SERVICES + ["ocr-migrate"]):
+    expected = SERVICES + (SEARCH_SERVICES if search_enabled() else [])
+    if set(config["services"]) != set(expected + ["ocr-migrate"]):
         raise RuntimeError("Unexpected service set")
     print(
-        "PASS: independent OCR Compose; 8 runtime services + explicit migrator; required inputs exist"
+        f"PASS: independent OCR Compose; {len(expected)} runtime services + explicit migrator; required inputs exist"
     )
     return config
 
@@ -940,6 +1000,23 @@ def main():
             ),
             show=True,
         )
+        if search_enabled():
+            search_repo = REPO.parent / "search-service"
+            for required in ["Dockerfile", "docker/elasticsearch/Dockerfile"]:
+                if not (search_repo / required).is_file():
+                    raise RuntimeError(
+                        "Search sibling checkout missing; clone search-service next to this repository"
+                    )
+            docker(
+                *compose_without_azure(
+                    "pull", "--policy", "missing", "search-broker"
+                ),
+                show=True,
+            )
+            docker(
+                *compose_without_azure("build", "search-api", "elasticsearch"),
+                show=True,
+            )
         measured_pin(model(local_only=True))
         print("Build complete; measured provider pin exported. No stack started.")
     elif args.action == "up":
@@ -1037,6 +1114,48 @@ def main():
             ),
             show=True,
         )
+        if search_enabled():
+            docker(
+                *compose(
+                    "up",
+                    "-d",
+                    "--no-recreate",
+                    "--no-build",
+                    "--pull",
+                    "never",
+                    "--wait",
+                    "search-broker",
+                    "elasticsearch",
+                ),
+                show=True,
+            )
+            docker(
+                *compose(
+                    "--profile",
+                    "search-init",
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "--pull",
+                    "never",
+                    "search-init",
+                ),
+                show=True,
+            )
+            docker(
+                *compose(
+                    "up",
+                    "-d",
+                    "--no-deps",
+                    "--force-recreate",
+                    "--no-build",
+                    "--pull",
+                    "never",
+                    "--wait",
+                    "search-api",
+                ),
+                show=True,
+            )
         print(
             "OCR stack started. Use status.sh; signed standalone verification is independent of optional Paperless integration."
         )
@@ -1082,7 +1201,8 @@ def main():
                     "Running worker provider differs from resolved deployment configuration; recreate the application"
                 )
         docker(*compose("ps", "--all"), show=True)
-        for name in SERVICES:
+        expected = SERVICES + (SEARCH_SERVICES if search_enabled() else [])
+        for name in expected:
             cid = docker(*compose("ps", "-q", name)).decode().strip()
             if not cid:
                 raise RuntimeError("Service not running: " + name)

@@ -1,0 +1,160 @@
+# Unified Search services (US-55). Load after compose.iam.yaml,
+# compose.runtime.yaml and compose.standalone.yaml.
+#
+# Security posture, mirroring search-local: Elasticsearch runs WITHOUT xpack
+# security on an internal-only network with no published ports; callers reach
+# it only inside the project network. search-api authenticates callers (Keycloak
+# JWT) and serves callers over TLS. The indexing broker requires TLS plus
+# per-user credentials. Full Elasticsearch TLS is future hardening.
+services:
+  # Search Keycloak credentials ride the always-loaded IAM service, so they
+  # live in this conditional overlay instead of compose.iam.yaml: pre-search
+  # states never see these required variables.
+  keycloak:
+    environment:
+      KEYCLOAK_DJANGO_SEARCH_SECRET: ${KEYCLOAK_DJANGO_SEARCH_SECRET:?Supply the private Django search client credential}
+      KEYCLOAK_ACL_SEARCH_SECRET: ${KEYCLOAK_ACL_SEARCH_SECRET:?Supply the private ACL search client credential}
+
+  search-broker:
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+    image: docker.io/valkey/valkey:9-alpine
+    command: [valkey-server, /run/search-broker/valkey.conf]
+    init: true
+    tmpfs:
+      - /run/search-broker-tls:rw,noexec,nosuid,nodev,mode=0700,size=64k
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        cp /run/search-broker/server.key /run/search-broker-tls/server.key
+        cp /run/search-broker/users.acl /run/search-broker-tls/users.acl
+        chown valkey:valkey /run/search-broker-tls /run/search-broker-tls/server.key /run/search-broker-tls/users.acl
+        chmod 600 /run/search-broker-tls/server.key /run/search-broker-tls/users.acl
+        exec /usr/local/bin/docker-entrypoint.sh "$@" --tls-key-file /run/search-broker-tls/server.key
+      - --
+    volumes:
+      - search-broker-data:/data
+      - type: bind
+        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/search-broker
+        target: /run/search-broker
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [search]
+
+  elasticsearch:
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+    build:
+      context: ../../../search-service/docker/elasticsearch
+    image: ${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/search-elasticsearch:local
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - search-engine-data:/usr/share/elasticsearch/data
+    networks: [search]
+    healthcheck:
+      test: [CMD, curl, -fsS, 'http://localhost:9200']
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  search-api:
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+    build:
+      context: ../../../search-service
+    image: ${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/search-api:local
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: ''
+      ASPNETCORE_HTTPS_PORTS: '8443'
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /run/search-api/server.crt
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /run/search-api/server.key
+      SSL_CERT_FILE: /run/ocr-public/ca.pem
+      Logging__LogLevel__Default: Information
+      SearchEngine__Provider: Elasticsearch
+      SearchEngine__Endpoint: http://elasticsearch:9200
+      SearchEngine__MaxResponseBytes: '8388608'
+      SearchIndex__ReadAlias: paperless-search-read
+      SearchIndex__WriteAlias: paperless-search-write
+      SearchIndex__Language: en
+      SearchAuthentication__Enabled: 'true'
+      SearchAuthentication__Authority: https://keycloak:18443/realms/ocr-svc6
+      SearchAuthentication__Audience: search-service
+      SearchAuthentication__Scope: search.query
+      SearchAuthentication__ClientId: paperless-acl-search
+      SearchAuthentication__QueryTimeZone: ${SD6_SEARCH_QUERY_TIME_ZONE:-UTC}
+      IndexingConsumer__Enabled: 'true'
+      IndexingConsumer__Host: search-broker
+      IndexingConsumer__Port: '6379'
+      IndexingConsumer__Tls: 'true'
+      IndexingConsumer__TlsHost: search-broker
+      IndexingConsumer__Username: search_indexer
+      IndexingConsumer__Password: ${SEARCH_INDEXER_PASSWORD:?Search indexer credential required}
+      IndexingConsumer__Stream: search.indexing.v1
+      IndexingConsumer__Group: search-indexer
+      IndexingConsumer__Consumer: search-unified-1
+      IndexingConsumer__PollMilliseconds: '500'
+    volumes:
+      - type: bind
+        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/search-api
+        target: /run/search-api
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_LOCAL_INPUT_ROOT:?Supply local input directory}/public
+        target: /run/ocr-public
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [search, iam]
+    depends_on:
+      search-broker: {condition: service_started}
+      elasticsearch: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, bash, -c, '</dev/tcp/127.0.0.1/8443']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  search-init:
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+    profiles: [search-init]
+    image: ${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/search-api:local
+    command: [--initialize-search-index]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      SearchEngine__Provider: Elasticsearch
+      SearchEngine__Endpoint: http://elasticsearch:9200
+      SearchIndex__ReadAlias: paperless-search-read
+      SearchIndex__WriteAlias: paperless-search-write
+      SearchIndex__Language: en
+    networks: [search]
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+
+networks:
+  search:
+    internal: true
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+
+volumes:
+  search-engine-data:
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+  search-broker-data:
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
