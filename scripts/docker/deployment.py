@@ -572,16 +572,22 @@ def setup():
         0o644,
     )
     # Search indexing broker (US-55): same TLS-only shape, single stream,
-    # static ACL (no SAVE ever rewrites the read-only mount).
+    # static ACL (no SAVE ever rewrites the read-only mount). The indexer runs
+    # Lua scripts (EVAL) over the stream plus control hashes
+    # "<stream>:<group>:{attempts,dead,lost,replays}", hence the wildcard key
+    # pattern and the script subcommands below.
     search_stream = "search.indexing.v1"
-    indexer_reads = "+xgroup|create +xreadgroup +xautoclaim +xpending +xack +xinfo +xlen +xread"
+    indexer_reads = (
+        "+eval +xgroup|create +xreadgroup +xautoclaim +xpending +xack "
+        "+xrange +xadd +hget +hset +hdel +hexists +hlen"
+    )
     publisher_writes = "+xadd +xgroup|create +xlen +xinfo +xpending"
     indexer_hash = hashlib.sha256(credentials["search-indexer"].encode()).hexdigest()
     publisher_hash = hashlib.sha256(credentials["search-publisher"].encode()).hexdigest()
     write(
         "inputs/search-broker/users.acl",
         "user default off\n"
-        + f"user search_indexer reset on #{indexer_hash} resetchannels -@all {commands} (~{search_stream} {indexer_reads})\n"
+        + f"user search_indexer reset on #{indexer_hash} resetchannels -@all {commands} (~{search_stream}* {indexer_reads})\n"
         + f"user search_publisher reset on #{publisher_hash} resetchannels -@all {commands} (~{search_stream} {publisher_writes})\n",
     )
     write(
