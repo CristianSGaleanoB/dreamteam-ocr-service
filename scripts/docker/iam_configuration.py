@@ -14,6 +14,15 @@ GRANTS = {
     "paperless-django-ocr": "ocr.config.manage",
     "ocr-svc6-acl": "ocr.policy.read",
 }
+# Search clients share the realm; each maps to its scope and audiences.
+SEARCH_GRANTS = {
+    "paperless-django-search": ("search.request", ["paperless-search-acl"]),
+    "paperless-acl-search": ("search.query", ["search-service"]),
+}
+SEARCH_SECRETS = {
+    "paperless-django-search": "KEYCLOAK_DJANGO_SEARCH_SECRET",
+    "paperless-acl-search": "KEYCLOAK_ACL_SEARCH_SECRET",
+}
 
 
 class IamConfigurationError(RuntimeError):
@@ -137,37 +146,51 @@ def verify(dev):
             if client == "paperless-django-ocr"
             else "KEYCLOAK_ACL_CLIENT_SECRET"
         ]
-        result = api.request(
-            "POST",
-            "/realms/ocr-svc6/protocol/openid-connect/token",
-            {
-                "grant_type": "client_credentials",
-                "client_id": client,
-                "client_secret": secret,
-                "scope": scope,
-            },
-            form=True,
+        check_grant(api, client, secret, scope, ["ocr-service"]
+                    + (["paperless-acl"] if client == "paperless-django-ocr" else []))
+    search_secrets = {
+        client: values.get(variable) for client, variable in SEARCH_SECRETS.items()
+    }
+    if all(search_secrets.values()):
+        for client, (scope, audiences) in SEARCH_GRANTS.items():
+            check_grant(api, client, search_secrets[client], scope, audiences)
+    else:
+        print(
+            "NOTICE: Search IAM identities are absent from this state; "
+            "regenerate state to enable unified Search."
         )
-        try:
-            encoded = result["access_token"].split(".")[1]
-            claims = json.loads(
-                base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
-            )
-            audience = claims.get("aud", [])
-            if isinstance(audience, str):
-                audience = [audience]
-            if (
-                claims.get("azp") != client
-                or scope not in claims.get("scope", "").split()
-                or "ocr-service" not in audience
-            ):
-                raise ValueError()
-            if client == "paperless-django-ocr" and "paperless-acl" not in audience:
-                raise ValueError()
-        except (KeyError, IndexError, ValueError, TypeError):
-            raise IamConfigurationError(
-                "Required IAM scope or audience missing; run the additive IAM upgrade"
-            ) from None
+
+
+def check_grant(api, client, secret, scope, audiences):
+    result = api.request(
+        "POST",
+        "/realms/ocr-svc6/protocol/openid-connect/token",
+        {
+            "grant_type": "client_credentials",
+            "client_id": client,
+            "client_secret": secret,
+            "scope": scope,
+        },
+        form=True,
+    )
+    try:
+        encoded = result["access_token"].split(".")[1]
+        claims = json.loads(
+            base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+        )
+        audience = claims.get("aud", [])
+        if isinstance(audience, str):
+            audience = [audience]
+        if (
+            claims.get("azp") != client
+            or scope not in claims.get("scope", "").split()
+            or any(expected not in audience for expected in audiences)
+        ):
+            raise ValueError()
+    except (KeyError, IndexError, ValueError, TypeError):
+        raise IamConfigurationError(
+            "Required IAM scope or audience missing; run the additive IAM upgrade"
+        ) from None
 
 
 def main():

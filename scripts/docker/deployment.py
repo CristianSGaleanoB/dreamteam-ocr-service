@@ -481,6 +481,8 @@ def setup():
             "django-oauth",
             "acl-oauth",
             "operator-oauth",
+            "django-search-oauth",
+            "acl-search-oauth",
             "acl-broker",
             "worker-broker",
         ]
@@ -565,6 +567,8 @@ def setup():
             "KEYCLOAK_DJANGO_CLIENT_SECRET": credentials["django-oauth"],
             "KEYCLOAK_ACL_CLIENT_SECRET": credentials["acl-oauth"],
             "KEYCLOAK_OPERATOR_CLIENT_SECRET": credentials["operator-oauth"],
+            "KEYCLOAK_DJANGO_SEARCH_SECRET": credentials["django-search-oauth"],
+            "KEYCLOAK_ACL_SEARCH_SECRET": credentials["acl-search-oauth"],
             "KEYCLOAK_TLS_CERT_FILE": STATE / "inputs/keycloak/server.crt",
             "KEYCLOAK_TLS_KEY_FILE": STATE / "inputs/keycloak/server.key",
         },

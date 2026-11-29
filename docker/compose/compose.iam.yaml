@@ -35,6 +35,8 @@ services:
       KEYCLOAK_ACL_CLIENT_SECRET: ${KEYCLOAK_ACL_CLIENT_SECRET:?Supply the existing private ACL client credential}
       KEYCLOAK_OPERATOR_CLIENT_SECRET: ${KEYCLOAK_OPERATOR_CLIENT_SECRET:?Supply the existing private operator client credential}
       KEYCLOAK_DJANGO_CLIENT_SECRET: ${KEYCLOAK_DJANGO_CLIENT_SECRET:?Supply the private Django connector client credential}
+      KEYCLOAK_DJANGO_SEARCH_SECRET: ${KEYCLOAK_DJANGO_SEARCH_SECRET:?Supply the private Django search client credential}
+      KEYCLOAK_ACL_SEARCH_SECRET: ${KEYCLOAK_ACL_SEARCH_SECRET:?Supply the private ACL search client credential}
     ports:
       - '127.0.0.1:${KEYCLOAK_HTTPS_PORT:-18443}:${KEYCLOAK_HTTPS_PORT:-18443}'
     volumes:
