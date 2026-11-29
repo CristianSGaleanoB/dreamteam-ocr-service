@@ -24,4 +24,5 @@ exec docker compose \
     -p sd6-ocr-local \
     -f ocr-service/docker/compose/compose.yaml \
     -f ocr-service/docker/compose/compose.iam.yaml \
-    -f ocr-service/docker/compose/compose.integration.yaml "$@"
+    -f ocr-service/docker/compose/compose.integration.yaml \
+    -f ocr-service/docker/compose/compose.frontend.yaml "$@"
