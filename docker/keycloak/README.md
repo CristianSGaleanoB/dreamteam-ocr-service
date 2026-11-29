@@ -216,6 +216,21 @@ The current realm import defines two narrow optional scopes:
   audience. This identity can read accepted non-sensitive policy metadata, never
   configure credentials or authorize Cloud.
 
+## Search identities (US-55)
+
+The realm import also defines the Search machine identities in `ocr-svc6`:
+
+- `paperless-django-search`: audience `paperless-search-acl`, optional scope
+  `search.request` (Django calls the Search ACL with it).
+- `paperless-acl-search`: audience `search-service`, optional scope
+  `search.query` (the ACL calls the Search Service with it).
+
+Secrets are generated per state (`KEYCLOAK_DJANGO_SEARCH_SECRET`,
+`KEYCLOAK_ACL_SEARCH_SECRET`); OCR and Search credentials are never shared.
+`up.sh` verifies both grants over certificate-validated HTTPS. States created
+before US-55 have no Search identities: verification prints a notice and keeps
+the previous OCR-only behavior; regenerate state to enable unified Search.
+
 **Existing realms are not overwritten by startup imports.** Normal `up.sh` verifies
 that both existing service clients can obtain the exact required scopes and audiences,
 over certificate-validated HTTPS. A missing scope stops startup before application
