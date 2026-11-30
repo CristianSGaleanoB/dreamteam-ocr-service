@@ -1,0 +1,26 @@
+groups:
+  - name: sd6-services
+    rules:
+      - alert: ServiceDown
+        expr: probe_success == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} health check failing"
+          description: "{{ $labels.instance }} has not answered 2xx for 1 minute."
+
+      - alert: SlowHealthCheck
+        expr: probe_duration_seconds > 2
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }} answers slowly"
+          description: "Health check above 2 s for 5 minutes ({{ $value | humanizeDuration }})."
+
+      - alert: ContainerHighMemory
+        expr: container_memory_working_set_bytes{name!=""} > 2 * 1024 * 1024 * 1024
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.name }} uses more than 2 GiB"
+          description: "Working set {{ $value | humanize1024 }}B for 5 minutes."

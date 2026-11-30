@@ -1,0 +1,31 @@
+modules:
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: true
+      # Paperless answers 401 without a token: the server is up and routing.
+      valid_status_codes: [200, 204, 301, 302, 401]
+
+  # Django only serves its ALLOWED_HOSTS (localhost,127.0.0.1); the Docker DNS
+  # name "webserver" would get 400 Bad Request.
+  http_paperless:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      headers:
+        Host: localhost
+      valid_status_codes: [200, 302, 401]
+
+  https_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      fail_if_not_ssl: true
+      tls_config:
+        # The stack's generated CA ($STATE/inputs/public/ca.pem), never skipped.
+        ca_file: /etc/blackbox/ca.pem
