@@ -50,14 +50,24 @@ The script runs the documented chain from paperless-ngx's README
 ("Integrated deployment"). If a step fails, the script stops there.
 
 1. **OCR + Search + observability:** `setup.sh`, `config.sh`, `build.sh`, `up.sh`, `status.sh`.
-2. **Paperless integrated:** `setup.sh`, `integrate.sh --ocr-state "$(…/paths.sh)"`, `config.sh`, `build.sh`, `up-integrated.sh`, `status.sh`.
+2. **Paperless integrated:** `setup.sh`, `integrate.sh --ocr-state <path printed by …/paths.sh>`, `config.sh`, `build.sh`, `up-integrated.sh`, `status.sh`.
 3. **Frontend:** `docker/frontend.sh build` and `up`.
 4. **Health check:** `prototype/ci-cd/scripts/healthcheck.sh`.
 
-The `up` and `status` steps are retried up to three times. On a cold machine,
-Compose `--wait` can give up before Keycloak, Elasticsearch or the Paperless
-migrations are ready, and a rerun continues from there. All scripts are
-idempotent: state, credentials and data volumes are preserved.
+When an `up` step fails, the script does not re-run it straight away. On a cold
+machine, and especially on Docker Desktop/WSL where Paperless initialization
+can take over five minutes, Compose `--wait` gives up while the services are
+still starting, and `up-integrated` force-recreates the webserver, which would
+restart that initialization from zero. Instead the script polls `status.sh`
+every 15 seconds for up to 15 minutes of real elapsed time
+(`DEPLOY_POLL_INTERVAL` >= 1, `DEPLOY_WAIT_TIMEOUT` >= 0; invalid values are
+rejected at startup). If the services never come up, `up` is re-run once, which
+may recreate a container that was merely slow, and then the script waits again.
+A hard failure therefore takes up to twice the bound to report; it ends with a
+"Gave up" message and the visible output and exit code of `status.sh`. The final
+health check waits the same way, because the frontend container may have been
+recreated moments earlier, and then runs once to print its PASS/FAIL table. All
+scripts are idempotent: state, credentials and data volumes are preserved.
 
 ### Local Compose override
 
