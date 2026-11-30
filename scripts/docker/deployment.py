@@ -598,9 +598,14 @@ def setup():
         "dir /data\nappendonly yes\nappendfsync everysec\nmaxmemory-policy noeviction\n",
         0o644,
     )
+    # Standard (not URL-safe) Base64: the API decodes exactly 44 chars / 32 bytes.
+    pagination_key = base64.b64encode(secrets.token_bytes(32)).decode()
     env_file(
         "search.env",
-        {"SEARCH_INDEXER_PASSWORD": credentials["search-indexer"]},
+        {
+            "SEARCH_INDEXER_PASSWORD": credentials["search-indexer"],
+            "CandidatePagination__Key": pagination_key,
+        },
     )
     ocr = example(REPO / ".env.example")
     connection = lambda role: (
