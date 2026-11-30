@@ -12,7 +12,7 @@
   "editable": true,
   "refresh": "",
   "time": {
-    "from": "now-24h",
+    "from": "now-6h",
     "to": "now"
   },
   "panels": [
@@ -28,14 +28,14 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Pega un **correlation_id** o **request_id** (aparecen en *Nuevo vs legado → Últimos eventos*). Este panel junta, en orden, todas las líneas de log de **todos** los contenedores que lo mencionan: Paperless → ACL → broker → ocr-service / search-api. Es el trazado distribuido básico del laboratorio, construido sobre los IDs de correlación que el sistema ya propaga."
+        "content": "Cada línea de abajo es una petición que Paperless registró con su **correlation_id**. El ID es un enlace **Rastrear petición**: al pulsarlo se abre Explore con todas las líneas de log de todos los contenedores que mencionan ese ID, en orden: Paperless → ACL → ocr-service / search-api. Lo mismo vale para cualquier correlation_id en cualquier log. Es el trazado distribuido básico del laboratorio, construido sobre los IDs de correlación que el sistema ya propaga. El stack de observabilidad se excluye del rastreo, porque Grafana registra sus propias consultas."
       }
     },
     {
       "type": "timeseries",
       "id": 2,
-      "title": "Líneas por contenedor para este ID",
-      "description": "",
+      "title": "Peticiones con correlation_id por contenedor",
+      "description": "Qué servicios participan en las peticiones que llevan un correlation_id (sin health checks).",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -53,7 +53,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (container) (count_over_time({project=~\".+\"} |= \"$correlation\" [$__interval]))",
+          "expr": "sum by (container) (count_over_time({project=~\".+\", project!~\".+-observability\"} |~ \"[Cc]orrelation[_ ]?[Ii][Dd]\" != \"/health\" [$__interval]))",
           "legendFormat": "{{container}}",
           "queryType": "range"
         }
@@ -92,7 +92,7 @@
     {
       "type": "logs",
       "id": 3,
-      "title": "Recorrido completo (todos los servicios)",
+      "title": "Peticiones recientes con correlation_id",
       "description": "",
       "datasource": {
         "type": "loki",
@@ -111,8 +111,9 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{project=~\".+\"} |= \"$correlation\" | line_format \"{{.container}} · {{ __line__ | trunc 300 }}\"",
-          "queryType": "range"
+          "expr": "{service=\"webserver\"} |~ \"[Cc]orrelation[_ ]?[Ii][Dd]\" | regexp \"(?P<payload>\\\\{.*\\\\})\" | line_format \"{{.payload}}\" | json | line_format \"{{.event}} backend={{.backend}}{{if .operation}} operation={{.operation}}{{end}}{{if .cohort}} cohort={{.cohort}}{{end}}{{if .outcome}} outcome={{.outcome}}{{end}}{{if .duration_ms}} {{.duration_ms}} ms{{end}} correlation_id={{.correlation_id}}\"",
+          "queryType": "range",
+          "maxLines": 200
         }
       ],
       "options": {
@@ -126,27 +127,7 @@
     }
   ],
   "templating": {
-    "list": [
-      {
-        "type": "textbox",
-        "name": "correlation",
-        "label": "correlation_id / request_id",
-        "hide": 0,
-        "query": "pega-aqui-el-correlation-id",
-        "current": {
-          "selected": false,
-          "text": "pega-aqui-el-correlation-id",
-          "value": "pega-aqui-el-correlation-id"
-        },
-        "options": [
-          {
-            "selected": true,
-            "text": "pega-aqui-el-correlation-id",
-            "value": "pega-aqui-el-correlation-id"
-          }
-        ]
-      }
-    ]
+    "list": []
   },
   "annotations": {
     "list": []

@@ -37,7 +37,7 @@ prometheus-config:
 
 grafana-dashboards:
   stage: test
-  image: alpine:3.20
+  image: python:3.12-alpine
   cache: []
   needs: []
   script:
@@ -47,6 +47,9 @@ grafana-dashboards:
         jq -e '.uid and .title and (.panels | length > 0)' "$file" > /dev/null
         echo "valid: $file"
       done
+    # Committed JSON must equal the generator output, with no stale files, and the
+    # Loki derived-field link must use the trace dashboard's stream selector.
+    - python3 prototype/observability/grafana/build_dashboards.py --check
 
 deploy-scripts:
   stage: test

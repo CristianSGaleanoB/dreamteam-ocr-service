@@ -85,7 +85,9 @@ services:
     depends_on: [loki]
 
   grafana:
-    image: grafana/grafana:12.0.0
+    # Pinned for reproducible dashboards. 12.0.0 and 12.1.1 both freeze the tab on a
+    # dashboard with a textbox variable, so no dashboard defines one (see README).
+    image: grafana/grafana:12.1.1
     environment:
       # Compose --env-file only interpolates; map every value explicitly.
       GF_SECURITY_ADMIN_USER: admin
