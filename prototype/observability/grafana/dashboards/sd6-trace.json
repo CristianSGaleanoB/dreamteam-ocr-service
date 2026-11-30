@@ -111,7 +111,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{project=~\".+\"} |= \"$correlation\"",
+          "expr": "{project=~\".+\"} |= \"$correlation\" | line_format \"{{.container}} · {{ __line__ | trunc 300 }}\"",
           "queryType": "range"
         }
       ],
@@ -131,11 +131,20 @@
         "type": "textbox",
         "name": "correlation",
         "label": "correlation_id / request_id",
-        "query": "",
+        "hide": 0,
+        "query": "pega-aqui-el-correlation-id",
         "current": {
-          "text": "",
-          "value": ""
-        }
+          "selected": false,
+          "text": "pega-aqui-el-correlation-id",
+          "value": "pega-aqui-el-correlation-id"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "pega-aqui-el-correlation-id",
+            "value": "pega-aqui-el-correlation-id"
+          }
+        ]
       }
     ]
   },

@@ -67,5 +67,9 @@ Both ports bind to `127.0.0.1` only.
 ## Limits
 
 - Local development only. Alloy and docker-stats read the Docker socket (read-only mount), which still gives root-equivalent access to the local daemon.
+- The trace dashboard rendered blank and then froze the browser tab during the
+  Lab 9 checks; its queries answer correctly through the Grafana API. If it
+  happens, close every Grafana tab and use Explore → Loki with
+  `{project=~".+"} |= "<correlation_id>"` instead.
 - Tracing is correlation-ID based, built on the IDs Paperless, the ACL and the services already propagate. It is not OpenTelemetry spans.
 - Metrics about the services come from probes, the Docker stats API and logs. The services expose no `/metrics` endpoint of their own.
