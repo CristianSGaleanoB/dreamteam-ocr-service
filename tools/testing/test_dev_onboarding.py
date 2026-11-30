@@ -635,6 +635,35 @@ class OnboardingTests(unittest.TestCase):
                 "Broker credential does not match generated native grant",
             )
 
+    def test_search_api_receives_generated_pagination_key(self):
+        # search.env is only a Compose --env-file (interpolation source), so the
+        # key reaches the container only through an explicit environment mapping.
+        # Runs like the wrapper does (script directory first on sys.path) and
+        # reports booleans only, so the generated key is never printed.
+        import sys
+
+        probe = (
+            "import base64, json, deployment as d\n"
+            "key = d.example(d.STATE / 'search.env')['CandidatePagination__Key']\n"
+            "env = d.model()['services']['search-api']['environment']\n"
+            "print(json.dumps({'valid': len(base64.b64decode(key, validate=True)) == 32,"
+            " 'mapped': env.get('CandidatePagination__Key') == key}))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            cwd=self.clones["ocr-service"] / "scripts/docker",
+            env=self.environments["ocr-service"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertEqual(
+            json.loads(result.stdout.splitlines()[-1]),
+            {"valid": True, "mapped": True},
+            "search-api does not receive the generated pagination key",
+        )
+
     @unittest.skipUnless(
         (WORKSPACE / "paperless-ngx").is_dir(), "Paperless source not available"
     )
