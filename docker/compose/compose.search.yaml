@@ -91,6 +91,7 @@ services:
       SearchAuthentication__Scope: search.query
       SearchAuthentication__ClientId: paperless-acl-search
       SearchAuthentication__QueryTimeZone: ${SD6_SEARCH_QUERY_TIME_ZONE:-UTC}
+      CandidatePagination__Key: ${CandidatePagination__Key:?Search pagination key required; add it to search.env}
       IndexingConsumer__Enabled: 'true'
       IndexingConsumer__Host: search-broker
       IndexingConsumer__Port: '6379'
