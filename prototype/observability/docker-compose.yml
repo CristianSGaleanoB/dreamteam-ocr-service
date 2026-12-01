@@ -1,0 +1,124 @@
+# Local observability for the whole SD6 integrated stack (Lab 9).
+#
+# scripts/docker/up.sh starts this file as its own Compose project,
+# "<ocr project>-observability", after OCR and Search are healthy. It never joins
+# the OCR project, so OCR service-set guards, ownership claims and retained
+# resources are untouched.
+#
+#   Grafana     http://127.0.0.1:${SD6_GRAFANA_PORT:-3001}   (login: $STATE/grafana-login.txt)
+#   Prometheus  http://127.0.0.1:${SD6_PROMETHEUS_PORT:-19090}
+#
+# Logs: Alloy reads every container's stdout through the Docker API and ships it
+# to Loki, so Paperless, ACL, frontend, OCR and Search are covered without code
+# changes. Metrics: docker-stats (CPU/memory per container) and blackbox health
+# probes (availability and response time) scraped by Prometheus.
+#
+# Local development only: Alloy and docker-stats read the Docker socket.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.4.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - 127.0.0.1:${SD6_PROMETHEUS_PORT:-19090}:9090
+    networks: [observability]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9090/-/ready]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.26.0
+    command: [--config.file=/etc/blackbox/blackbox.yml]
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+      - ${SD6_OBS_CA_FILE:?Run scripts/docker/up.sh}:/etc/blackbox/ca.pem:ro
+    # ocr_iam is the one non-internal network that ocr-service, search-api,
+    # keycloak, the ACL and the Paperless webserver all share.
+    networks: [observability, ocr-iam]
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+  # CPU and memory per container from the Docker stats API. cAdvisor cannot name
+  # containers on Docker Desktop's containerd image store; see docker-stats/exporter.py.
+  docker-stats:
+    image: python:3.12-alpine
+    command: [python, -I, -B, /app/exporter.py]
+    volumes:
+      - ./docker-stats/exporter.py:/app/exporter.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [observability]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9417/health', timeout=5).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  loki:
+    image: grafana/loki:3.5.0
+    command: [-config.file=/etc/loki/loki.yml]
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    networks: [observability]
+
+  alloy:
+    image: grafana/alloy:v1.9.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    networks: [observability]
+    depends_on: [loki]
+
+  grafana:
+    # Pinned for reproducible dashboards. 12.0.0 and 12.1.1 both freeze the tab on a
+    # dashboard with a textbox variable, so no dashboard defines one (see README).
+    image: grafana/grafana:12.1.1
+    environment:
+      # Compose --env-file only interpolates; map every value explicitly.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${SD6_GRAFANA_ADMIN_PASSWORD:?Run scripts/docker/setup.sh}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/sd6-new-vs-legacy.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - 127.0.0.1:${SD6_GRAFANA_PORT:-3001}:3000
+    networks: [observability]
+    depends_on: [prometheus, loki]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/api/health]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+networks:
+  observability: {}
+  ocr-iam:
+    external: true
+    name: ${SD6_OBS_IAM_NETWORK:?Run scripts/docker/up.sh}
+
+volumes:
+  prometheus-data: {}
+  loki-data: {}
+  alloy-data: {}
+  grafana-data: {}

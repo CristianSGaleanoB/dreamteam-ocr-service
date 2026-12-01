@@ -1,0 +1,72 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+
+  # CPU and memory of every container in the stack.
+  - job_name: docker-stats
+    scrape_interval: 15s
+    scrape_timeout: 12s
+    static_configs:
+      - targets: [docker-stats:9417]
+
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+
+  - job_name: alloy
+    static_configs:
+      - targets: [alloy:12345]
+
+  - job_name: blackbox
+    static_configs:
+      - targets: [blackbox:9115]
+
+  # Availability and response time of each service's health endpoint.
+  # "generation" says whether it belongs to the new services, the legacy
+  # monolith, the bridge between them or shared platform pieces.
+  - job_name: health-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: [http://ocr-service:8080/health/ready]
+        labels: {service: ocr-service, generation: new}
+      - targets: [http://keycloak:9000/health/ready]
+        labels: {service: keycloak, generation: platform}
+      - targets: [http://host.docker.internal:3000/]
+        labels: {service: frontend, generation: new}
+    relabel_configs: &probe
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: health-paperless
+    metrics_path: /probe
+    params:
+      module: [http_paperless]
+    static_configs:
+      - targets: [http://webserver:8000/api/]
+        labels: {service: paperless, generation: legacy}
+    relabel_configs: *probe
+
+  - job_name: health-https
+    metrics_path: /probe
+    params:
+      module: [https_2xx]
+    static_configs:
+      - targets: [https://search-api:8443/health/ready]
+        labels: {service: search-api, generation: new}
+      - targets: [https://acl:8443/health/ready]
+        labels: {service: acl, generation: bridge}
+    relabel_configs: *probe

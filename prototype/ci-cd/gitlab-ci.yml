@@ -1,0 +1,80 @@
+# Lab 9 CI/CD additions, included from the root .gitlab-ci.yml.
+#
+# Stages come from the root file: restore -> build -> test -> docker.
+# Failure rules:
+#   - Every job below fails the pipeline (no allow_failure).
+#   - image-publish needs the unit, contract and offline provider tests, so a broken
+#     test never publishes an image.
+#   - Images are published only from the default branch; merge requests build and
+#     test but never push.
+
+# --- test: deployment and observability definitions --------------------------
+
+observability-compose:
+  stage: test
+  image: docker:latest
+  cache: []
+  needs: []
+  variables:
+    SD6_GRAFANA_ADMIN_PASSWORD: ci-not-a-secret
+    SD6_OBS_IAM_NETWORK: ci_iam
+    SD6_OBS_CA_FILE: /dev/null
+    FILES: -f prototype/observability/docker-compose.yml -f prototype/ci-cd/docker-compose.override.yml
+  script:
+    - docker compose $FILES config --quiet
+    - docker compose $FILES config --services | sort | tr '\n' ' '
+
+prometheus-config:
+  stage: test
+  image:
+    name: prom/prometheus:v3.4.0
+    entrypoint: [""]
+  cache: []
+  needs: []
+  script:
+    - promtool check config --syntax-only prototype/observability/prometheus/prometheus.yml
+    - promtool check rules prototype/observability/prometheus/alerts.yml
+
+grafana-dashboards:
+  stage: test
+  image: python:3.12-alpine
+  cache: []
+  needs: []
+  script:
+    - apk add --no-cache jq
+    - |
+      for file in prototype/observability/grafana/dashboards/*.json; do
+        jq -e '.uid and .title and (.panels | length > 0)' "$file" > /dev/null
+        echo "valid: $file"
+      done
+    # Committed JSON must equal the generator output, with no stale files, and the
+    # Loki derived-field link must use the trace dashboard's stream selector.
+    - python3 prototype/observability/grafana/build_dashboards.py --check
+
+deploy-scripts:
+  stage: test
+  image: koalaman/shellcheck-alpine:stable
+  cache: []
+  needs: []
+  script:
+    - shellcheck prototype/ci-cd/scripts/*.sh prototype/observability/export-logs.sh
+
+# --- docker: publish the tested image -----------------------------------------
+
+image-publish:
+  stage: docker
+  image: docker:latest
+  services:
+    - docker:dind
+  cache: []
+  needs: [test, ocr-contracts, azure-offline-components]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+    IMAGE: $CI_REGISTRY_IMAGE/ocr-service
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build --network=host --target multiformat -t "$IMAGE:$CI_COMMIT_SHORT_SHA" -t "$IMAGE:latest" .
+    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$IMAGE:latest"

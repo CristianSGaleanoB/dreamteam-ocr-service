@@ -664,6 +664,54 @@ class OnboardingTests(unittest.TestCase):
             "search-api does not receive the generated pagination key",
         )
 
+    def test_observability_stack_gets_a_private_grafana_login(self):
+        state = self.states["ocr-service"]
+        env, login = state / "observability.env", state / "grafana-login.txt"
+        for path in (env, login):
+            self.assertTrue(path.is_file(), path.name)
+            self.assertEqual(path.stat().st_mode & 0o077, 0, path.name)
+        password = env.read_text().split("=", 1)[1].strip().strip("'")
+        self.assertIn("password: " + password, login.read_text())
+        result = subprocess.run(
+            [
+                "docker",
+                "compose",
+                "--env-file",
+                str(env),
+                "-f",
+                str(SERVICE / "prototype/observability/docker-compose.yml"),
+                "config",
+                "--format",
+                "json",
+            ],
+            env=dict(
+                os.environ,
+                SD6_OBS_IAM_NETWORK="sd6-test_iam",
+                SD6_OBS_CA_FILE=str(state / "inputs/public/ca.pem"),
+            ),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        model = json.loads(result.stdout)
+        self.assertEqual(
+            set(model["services"]),
+            {"prometheus", "blackbox", "docker-stats", "loki", "alloy", "grafana"},
+        )
+        # Compose --env-file only interpolates: the login must be mapped explicitly.
+        self.assertEqual(
+            model["services"]["grafana"]["environment"]["GF_SECURITY_ADMIN_PASSWORD"],
+            password,
+        )
+        published = [
+            port
+            for service in model["services"].values()
+            for port in service.get("ports", [])
+        ]
+        self.assertTrue(published)
+        self.assertTrue(all(port["host_ip"] == "127.0.0.1" for port in published))
+
     @unittest.skipUnless(
         (WORKSPACE / "paperless-ngx").is_dir(), "Paperless source not available"
     )

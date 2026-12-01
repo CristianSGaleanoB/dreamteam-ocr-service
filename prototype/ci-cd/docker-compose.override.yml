@@ -1,0 +1,20 @@
+# Local automated-deployment policy for the observability stack.
+# scripts/docker/observability.py merges this file over
+# prototype/observability/docker-compose.yml on every up/status/stop, so the
+# base file stays a plain description of the stack and this file holds how the
+# team's machines run it.
+
+x-local: &local
+  # Come back after a Docker Desktop or machine restart without rerunning up.sh.
+  restart: unless-stopped
+  labels:
+    com.sd6.use: observability
+    com.sd6.lab: lab09
+
+services:
+  prometheus: *local
+  blackbox: *local
+  docker-stats: *local
+  loki: *local
+  alloy: *local
+  grafana: *local

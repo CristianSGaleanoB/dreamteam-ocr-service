@@ -1,0 +1,147 @@
+{
+  "uid": "sd6-trace",
+  "title": "SD6 · Rastreo por correlation_id",
+  "description": "Follows one request across Paperless, the ACL and the microservices through its correlation ID.",
+  "tags": [
+    "sd6",
+    "lab09"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": true,
+  "refresh": "",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "text",
+      "id": 1,
+      "title": "Rastreo de una petición",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Cada línea de abajo es una petición que Paperless registró con su **correlation_id**. El ID es un enlace **Rastrear petición**: al pulsarlo se abre Explore con todas las líneas de log de todos los contenedores que mencionan ese ID, en orden: Paperless → ACL → ocr-service / search-api. Lo mismo vale para cualquier correlation_id en cualquier log. Es el trazado distribuido básico del laboratorio, construido sobre los IDs de correlación que el sistema ya propaga. El stack de observabilidad se excluye del rastreo, porque Grafana registra sus propias consultas."
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 2,
+      "title": "Peticiones con correlation_id por contenedor",
+      "description": "Qué servicios participan en las peticiones que llevan un correlation_id (sin health checks).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (container) (count_over_time({project=~\".+\", project!~\".+-observability\"} |~ \"[Cc]orrelation[_ ]?[Ii][Dd]\" != \"/health\" [$__interval]))",
+          "legendFormat": "{{container}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "logs",
+      "id": 3,
+      "title": "Peticiones recientes con correlation_id",
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service=\"webserver\"} |~ \"[Cc]orrelation[_ ]?[Ii][Dd]\" | regexp \"(?P<payload>\\\\{.*\\\\})\" | line_format \"{{.payload}}\" | json | line_format \"{{.event}} backend={{.backend}}{{if .operation}} operation={{.operation}}{{end}}{{if .cohort}} cohort={{.cohort}}{{end}}{{if .outcome}} outcome={{.outcome}}{{end}}{{if .duration_ms}} {{.duration_ms}} ms{{end}} correlation_id={{.correlation_id}}\"",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none"
+      }
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "sd6"
+      ],
+      "asDropdown": true,
+      "title": "SD6",
+      "includeVars": false,
+      "keepTime": true
+    }
+  ]
+}

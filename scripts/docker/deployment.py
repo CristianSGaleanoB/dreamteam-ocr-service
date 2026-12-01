@@ -278,10 +278,18 @@ def compose(*args, provider=None, recovery=None):
     return command + list(args)
 
 
-def docker(*args, show=False, provider=None, data=None, operation="Docker operation"):
+def docker(
+    *args,
+    show=False,
+    provider=None,
+    data=None,
+    operation="Docker operation",
+    environment_overrides=None,
+):
     settings = environment()
     if provider is not None:
         settings["SD6_OCR_PROVIDER"] = provider
+    settings.update(environment_overrides or {})
     result = subprocess.run(
         args, env=settings, input=data, capture_output=True, check=False
     )
@@ -382,6 +390,9 @@ def setup():
     if STATE.exists():
         check()
         ensure_administration_inputs()
+        import observability
+
+        observability.ensure_inputs(sys.modules[__name__])
         print("Existing configuration preserved: " + str(STATE))
         return
     if any(c in str(STATE) for c in ["'", "\n", "\r"]):
@@ -684,6 +695,9 @@ def setup():
         )
         + "\n",
     )
+    import observability
+
+    observability.ensure_inputs(sys.modules[__name__])
     manifest = {
         str(p.relative_to(STATE)): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in STATE.rglob("*")
@@ -1168,6 +1182,9 @@ def main():
                 ),
                 show=True,
             )
+        import observability
+
+        observability.up(sys.modules[__name__])
         print(
             "OCR stack started. Use status.sh; signed standalone verification is independent of optional Paperless integration."
         )
@@ -1262,6 +1279,9 @@ def main():
         print(
             "PASS: runtime/readiness checks. OCR execution and canonical receipt application are separate E2E checks."
         )
+        import observability
+
+        observability.status(sys.modules[__name__])
     elif args.action == "logs":
         docker(
             *compose(
@@ -1276,6 +1296,9 @@ def main():
             show=True,
         )
     elif args.action == "stop":
+        import observability
+
+        observability.stop(sys.modules[__name__])
         docker(*compose("stop"), show=True)
         print("Stopped; containers, networks, volumes and credentials retained.")
 

@@ -4,6 +4,10 @@ stages:
   - test
   - docker
 
+include:
+  # Lab 9: deployment/observability checks and image publishing.
+  - local: prototype/ci-cd/gitlab-ci.yml
+
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
